@@ -121,7 +121,7 @@ The two `*_race_test.exs` files use separate real database connections. Ordinary
 
 ## Putting it online
 
-Not done yet. [render.yaml](render.yaml) describes the server, [scripts/build.sh](scripts/build.sh) builds it, and [scripts/start.sh](scripts/start.sh) updates the database and starts it.
+Not online yet. The steps are in [docs/go-live.md](docs/go-live.md). [render.yaml](render.yaml) describes the server, [scripts/build.sh](scripts/build.sh) builds it, and [scripts/start.sh](scripts/start.sh) updates the database and starts it.
 
 | Setting | Meaning |
 |---|---|
@@ -132,13 +132,7 @@ Not done yet. [render.yaml](render.yaml) describes the server, [scripts/build.sh
 | `OPEN_REGISTRATION` | `true` lets anyone create a company. Off by default, so the public demo collects no personal details |
 | `DATABASE_SSL` | `false` only for a database on the same computer |
 
-The production version was built and tried on Windows against an empty database. The two shell scripts' Linux start step and Render itself are not tried yet.
-
-**Check on the first day online:**
-
-1. Render may not offer these Erlang and Elixir versions. The first build shows it.
-2. Without `CLIENT_ADDRESS_HEADER`, all visitors share the proxy's address and so share the limits. Find the header the host sets, send a false one with `curl`, and use it only if the false value is replaced.
-3. If registration is opened, measure how long a password check takes on the small server.
+The GitHub checks build and start this version on Linux with the same scripts.
 
 ## Known limits
 

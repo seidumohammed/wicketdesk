@@ -25,10 +25,14 @@ if config_env() == :prod do
     System.get_env(name) || raise "The setting #{name} is missing. See README.md."
   end
 
+  # Neon adds settings after a "?" that the database driver does not accept.
+  # They only ask for encryption, which is set here.
+  [database_url | _] = String.split(required.("DATABASE_URL"), "?")
+
   # The connection is encrypted and the server's certificate is checked.
   # Turn this off only for a database on the same computer.
   config :wicketdesk, Wicketdesk.Repo,
-    url: required.("DATABASE_URL"),
+    url: database_url,
     ssl: System.get_env("DATABASE_SSL") != "false",
     pool_size: String.to_integer(System.get_env("POOL_SIZE", "5"))
 
