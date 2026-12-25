@@ -89,6 +89,17 @@ defmodule WicketdeskWeb.Auth do
     |> halt()
   end
 
+  def require_reports(conn, _opts) do
+    if Roles.can_see_reports?(conn.assigns.current_scope.user.role) do
+      conn
+    else
+      conn
+      |> put_flash(:error, "Only owners and managers can open that page.")
+      |> redirect(to: ~p"/inbox")
+      |> halt()
+    end
+  end
+
   defp remember_page(%{method: "GET"} = conn),
     do: put_session(conn, :return_to, current_path(conn))
 
@@ -99,8 +110,8 @@ defmodule WicketdeskWeb.Auth do
   @doc """
   Checks run each time a live page opens or reconnects.
 
-  `:signed_in` lets in any member of staff. `:edits_company` lets in owners
-  and managers only.
+  `:signed_in` lets in any member of staff. `:edits_company` and
+  `:sees_reports` let in owners and managers only.
   """
   def on_mount(:signed_in, _params, session, socket) do
     socket =
@@ -124,8 +135,14 @@ defmodule WicketdeskWeb.Auth do
     end
   end
 
-  def on_mount(:edits_company, _params, _session, socket) do
-    if Roles.can_edit_company?(socket.assigns.current_scope.user.role) do
+  def on_mount(:edits_company, _params, _session, socket),
+    do: let_in(socket, &Roles.can_edit_company?/1)
+
+  def on_mount(:sees_reports, _params, _session, socket),
+    do: let_in(socket, &Roles.can_see_reports?/1)
+
+  defp let_in(socket, allowed?) do
+    if allowed?.(socket.assigns.current_scope.user.role) do
       {:cont, socket}
     else
       {:halt,

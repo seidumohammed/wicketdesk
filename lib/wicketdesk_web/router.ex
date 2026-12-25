@@ -64,6 +64,12 @@ defmodule WicketdeskWeb.Router do
   end
 
   scope "/", WicketdeskWeb do
+    pipe_through [:browser, :require_signed_in, :require_reports]
+
+    get "/reports/chats.csv", ReportController, :chats
+  end
+
+  scope "/", WicketdeskWeb do
     pipe_through [:browser, :require_signed_in]
 
     get "/account", AccountController, :edit
@@ -74,6 +80,13 @@ defmodule WicketdeskWeb.Router do
       live "/inbox/:id", InboxLive
       live "/search", SearchLive
       live "/team", TeamLive
+    end
+
+    live_session :managers,
+      on_mount: [{WicketdeskWeb.Auth, :signed_in}, {WicketdeskWeb.Auth, :sees_reports}] do
+      live "/reports", ReportsLive
+      live "/reports/now", TeamNowLive
+      live "/reports/activity", ActivityLive
     end
 
     live_session :company_editors,

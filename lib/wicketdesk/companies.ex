@@ -12,7 +12,7 @@ defmodule Wicketdesk.Companies do
   alias Wicketdesk.Accounts
   alias Wicketdesk.Accounts.{Roles, Scope, User}
   alias Wicketdesk.Companies.{Company, Invitation, SavedReply, Website}
-  alias Wicketdesk.{Assignments, Repo, Token}
+  alias Wicketdesk.{Activity, Assignments, Repo, Token}
 
   @invitation_days 7
   @most_websites 10
@@ -55,16 +55,18 @@ defmodule Wicketdesk.Companies do
 
   def get_company(%Scope{company: company}), do: Repo.get!(Company, company.id)
 
-  def update_company(%Scope{} = scope, attrs), do: edit(scope, &Company.changeset(&1, attrs))
+  def update_company(%Scope{} = scope, attrs),
+    do: edit(scope, :changed_company, &Company.changeset(&1, attrs))
 
   @doc "Changes the opening hours and the words shown while closed."
-  def update_hours(%Scope{} = scope, attrs), do: edit(scope, &Company.hours_changeset(&1, attrs))
+  def update_hours(%Scope{} = scope, attrs),
+    do: edit(scope, :changed_hours, &Company.hours_changeset(&1, attrs))
 
-  defp edit(scope, change) do
+  defp edit(scope, kind, change) do
     result =
       as_active_staff(scope, fn actor ->
         if Roles.can_edit_company?(actor.role),
-          do: scope |> get_company() |> change.() |> Repo.update(),
+          do: scope |> get_company() |> change.() |> save_logged(actor, kind),
           else: {:error, :not_allowed}
       end)
 
@@ -74,6 +76,14 @@ defmodule Wicketdesk.Companies do
     end
 
     result
+  end
+
+  # Saves a change and writes it in the log, unless nothing is different.
+  defp save_logged(changeset, actor, kind, opts \\ []) do
+    with {:ok, record} <- Repo.insert_or_update(changeset) do
+      if changeset.changes != %{}, do: Activity.record!(actor, kind, opts)
+      {:ok, record}
+    end
   end
 
   @doc """
@@ -102,30 +112,41 @@ defmodule Wicketdesk.Companies do
 
   @doc "Adds a saved reply, or changes the one given."
   def save_reply(%Scope{} = scope, reply \\ %SavedReply{}, attrs) do
-    edit_replies(scope, fn ->
+    edit_replies(scope, fn actor ->
       if reply.id do
         with {:ok, reply} <- fetch(SavedReply, scope, reply.id),
-             do: reply |> SavedReply.changeset(attrs) |> Repo.update()
+             do: reply |> SavedReply.changeset(attrs) |> save_reply_logged(actor)
       else
         changeset = SavedReply.changeset(%SavedReply{company_id: scope.company.id}, attrs)
 
         if length(list_saved_replies(scope)) >= @most_replies,
           do: {:error, :full},
-          else: Repo.insert(changeset)
+          else: save_reply_logged(changeset, actor)
       end
     end)
   end
 
+  defp save_reply_logged(changeset, actor) do
+    name = Ecto.Changeset.get_field(changeset, :name)
+    save_logged(changeset, actor, :saved_reply, detail: name)
+  end
+
   def delete_saved_reply(%Scope{} = scope, id) do
-    edit_replies(scope, fn ->
-      with {:ok, reply} <- fetch(SavedReply, scope, id), do: Repo.delete(reply)
+    edit_replies(scope, fn actor ->
+      with {:ok, reply} <- fetch(SavedReply, scope, id),
+           {:ok, reply} <- Repo.delete(reply) do
+        Activity.record!(actor, :deleted_reply, detail: reply.name)
+        {:ok, reply}
+      end
     end)
   end
 
   defp edit_replies(scope, fun) do
     result =
       as_active_staff(scope, fn actor ->
-        if Roles.can_edit_saved_replies?(actor.role), do: fun.(), else: {:error, :not_allowed}
+        if Roles.can_edit_saved_replies?(actor.role),
+          do: fun.(actor),
+          else: {:error, :not_allowed}
       end)
 
     with {:ok, _} <- result, do: announce(scope.company.id)
@@ -161,7 +182,15 @@ defmodule Wicketdesk.Companies do
 
       with true <- Roles.can_edit_websites?(actor.role) || {:error, :not_allowed},
            {:ok, websites} <- change.(company.websites) do
-        company |> Ecto.Changeset.change(websites: websites) |> Repo.update()
+        # One website is added or removed at a time.
+        [{kind, website}] =
+          Enum.map(websites -- company.websites, &{:added_website, &1}) ++
+            Enum.map(company.websites -- websites, &{:removed_website, &1}) ++
+            if(websites == company.websites, do: [{nil, nil}], else: [])
+
+        company
+        |> Ecto.Changeset.change(websites: websites)
+        |> save_logged(actor, kind, detail: website)
       end
     end)
   end
@@ -227,7 +256,10 @@ defmodule Wicketdesk.Companies do
       as_active_staff(scope, fn actor ->
         with {:ok, target} <- fetch(User, scope, user_id),
              {:ok, changes} <- decide.(actor, target),
-             {:ok, updated} <- target |> Ecto.Changeset.change(changes) |> Repo.update() do
+             changeset = Ecto.Changeset.change(target, changes),
+             {kind, detail} = staff_change(changeset),
+             {:ok, updated} <-
+               save_logged(changeset, actor, kind, target_id: target.id, detail: detail) do
           {:ok, {updated, end_old_access(updated, target)}}
         end
       end)
@@ -238,6 +270,10 @@ defmodule Wicketdesk.Companies do
       {:ok, updated}
     end
   end
+
+  defp staff_change(%{changes: %{role: role}}), do: {:changed_role, to_string(role)}
+  defp staff_change(%{changes: %{deactivated_at: nil}}), do: {:turned_on, nil}
+  defp staff_change(_changeset), do: {:turned_off, nil}
 
   # Someone who loses rights must not keep them through an open page or an
   # invitation they sent earlier.
@@ -308,7 +344,7 @@ defmodule Wicketdesk.Companies do
 
         with {:ok, new} <- Ecto.Changeset.apply_action(changeset, :insert),
              :ok <- replace_open_invitation(scope, actor, new.email) do
-          Repo.insert(changeset)
+          save_logged(changeset, actor, :invited, detail: new.email)
         end
       end)
 
@@ -354,6 +390,7 @@ defmodule Wicketdesk.Companies do
         with {:ok, invitation} <- fetch(open_invitations(), scope, invitation_id),
              true <- Roles.can_manage?(actor.role, invitation.role) || {:error, :not_allowed},
              :ok <- cancel(invitation) do
+          Activity.record!(actor, :cancelled_invitation, detail: invitation.email)
           {:ok, invitation}
         end
       end)
@@ -411,6 +448,7 @@ defmodule Wicketdesk.Companies do
              invitation
              |> Ecto.Changeset.change(accepted_at: DateTime.utc_now(:second))
              |> Repo.update() do
+        Activity.record!(user, :joined)
         {:ok, user}
       end
     end)

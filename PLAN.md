@@ -1,6 +1,6 @@
 # Wicketdesk: live support chat
 
-Status: stages 1 to 6 of 8 are built. The other stages are planned. How to run it is in the [README](README.md).
+Status: stages 1 to 7 of 8 are built. The other stages are planned. How to run it is in the [README](README.md).
 
 Wicketdesk lets a company add a chat box to its website and answer customers from a shared inbox. A chat goes to one available agent. If that agent disconnects, the chat is passed on once, with every message still there.
 
@@ -99,7 +99,7 @@ Each stage ends with passing tests, a browser check at desktop and phone size, a
 | 4. Sharing out the work | Who is online, chat limits, queue, automatic assignment, taking a chat by hand | Many agents compete for one chat and one wins | Presence, supervised processes, locking |
 | 5. Handover and recovery | 30 second deadline, handover, crash and restart recovery, a test with two servers | An agent disappears and the chat moves once | Failure handling |
 | 6. Daily tools | Private notes, saved replies, passing a chat on, tags, search, opening hours, leaving a message when closed | An agent can finish a normal day's work | Product design, PostgreSQL search |
-| 7. Manager area | Live queue view, waiting and reply times, staff activity log, CSV download | The figures match a separate check against the raw messages | Reporting in SQL, permissions |
+| 7. Manager area | Live queue view, waiting and reply times, customer ratings, staff activity log, CSV download | The figures match a separate check against the raw messages | Reporting in SQL, permissions |
 | 8. Proof and finish | Load test, accessibility check, security check, what real companies still need, case study | The results are published, including what failed | Running a finished product |
 
 The project goes live after stage 3, so there is something to show early.
@@ -215,7 +215,7 @@ AI replies, email, WhatsApp, phone or video calls, file uploads, a mobile app, p
 
 ## Sample data
 
-Two made-up companies: Bramble & Co, which sells houseplants, and Northlight Cycles, which repairs bicycles. Each has an owner, a manager and 4 to 6 agents. Together they have about 300 past chats over three months, with quiet and busy hours, so the reports have something to show. All names and messages are invented.
+Two made-up companies: Bramble & Co, which sells houseplants, and Northlight Cycles, which repairs bicycles. Each has an owner, a manager and 4 to 6 agents. Each has about 300 past chats over three months, with quiet and busy hours, so the reports have something to show. All names and messages are invented.
 
 ## To test early
 

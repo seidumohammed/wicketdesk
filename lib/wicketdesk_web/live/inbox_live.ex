@@ -50,7 +50,7 @@ defmodule WicketdeskWeb.InboxLive do
      |> assign(online: Presence.online_ids(scope.company.id))
      |> assign(away: Assignments.away_deadlines(scope))
      |> assign(saved_replies: Companies.list_saved_replies(scope), hours_timer: nil)
-     |> assign(colleagues: [], history: [], known_tags: [])
+     |> assign(colleagues: [], history: [], ratings: %{}, known_tags: [])
      |> check_hours()
      |> stream_configure(:messages, dom_id: &item_id/1)
      |> stream(:messages, [])
@@ -104,7 +104,10 @@ defmodule WicketdeskWeb.InboxLive do
 
   # Who has had the chat, and who could have it next.
   defp read_details(%{assigns: %{current_scope: scope, chat: chat}} = socket),
-    do: socket |> assign(history: Chats.history(scope, chat)) |> read_colleagues()
+    do:
+      socket
+      |> assign(history: Chats.history(scope, chat), ratings: Chats.ratings(scope, chat))
+      |> read_colleagues()
 
   defp read_colleagues(%{assigns: %{chat: chat, current_scope: scope}} = socket) do
     mine? = chat != nil and mine?(chat, scope)
@@ -153,6 +156,11 @@ defmodule WicketdeskWeb.InboxLive do
   end
 
   def handle_info({:note, note}, socket), do: {:noreply, receive_note(socket, note)}
+
+  def handle_info({:rated, id}, %{assigns: %{chat: %{id: id}}} = socket),
+    do: {:noreply, read_details(socket)}
+
+  def handle_info({:rated, _other_chat}, socket), do: {:noreply, socket}
 
   def handle_info(:hours_passed, socket), do: {:noreply, check_hours(socket)}
 
@@ -683,6 +691,7 @@ defmodule WicketdeskWeb.InboxLive do
               scope={@current_scope}
               mine?={mine?(@chat, @current_scope)}
               history={@history}
+              ratings={@ratings}
               known_tags={@known_tags}
               colleagues={@colleagues}
               pass={@pass}

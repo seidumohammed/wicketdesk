@@ -26,7 +26,7 @@ defmodule Wicketdesk.Companies.Company do
   def changeset(company, attrs) do
     company
     |> cast(attrs, [:name, :time_zone, :chat_limit])
-    |> update_change(:name, &String.trim/1)
+    |> update_change(:name, &Wicketdesk.Chats.Message.clean/1)
     |> validate_required([:name, :time_zone, :chat_limit])
     |> validate_length(:name, max: 80)
     |> validate_inclusion(:time_zone, Wicketdesk.TimeZones.all(), message: "is not known")

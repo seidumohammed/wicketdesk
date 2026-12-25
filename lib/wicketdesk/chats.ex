@@ -16,7 +16,7 @@ defmodule Wicketdesk.Chats do
 
   alias Wicketdesk.Accounts.{Scope, User}
   alias Wicketdesk.Assignments
-  alias Wicketdesk.Chats.{Chat, Customer, Event, Message, Note}
+  alias Wicketdesk.Chats.{Chat, Customer, Event, Message, Note, Rating}
   alias Wicketdesk.Companies.Company
   alias Wicketdesk.{Repo, Token}
 
@@ -68,7 +68,8 @@ defmodule Wicketdesk.Chats do
   end
 
   @doc """
-  Follows a company's list of chats. Sends `{:chat, chat}` and `{:note, note}`.
+  Follows a company's list of chats. Sends `{:chat, chat}`,
+  `{:note, note}` and `{:rated, chat_id}`.
   Only staff may be subscribed to this.
   """
   def subscribe_inbox(%Scope{company: company}) do
@@ -292,6 +293,14 @@ defmodule Wicketdesk.Chats do
     )
   end
 
+  @doc "How a chat was rated, as `%{version => rating}`."
+  def ratings(%Scope{company: company}, %Chat{id: id}) do
+    Map.new(
+      Repo.all(from r in Rating, where: r.chat_id == ^id and r.company_id == ^company.id),
+      &{&1.version, &1}
+    )
+  end
+
   ## Reading, for a customer
 
   @doc "Up to one page of the customer's own messages after a number."
@@ -323,6 +332,45 @@ defmodule Wicketdesk.Chats do
     chat
     |> Map.take([:version, :status, :agent])
     |> Map.put(:contact?, chat.customer_contact != nil)
+    |> Map.put(:rating, if(chat.status == :closed, do: rating(chat)))
+  end
+
+  defp rating(chat), do: Repo.get_by(Rating, chat_id: chat.id, version: chat.version)
+
+  @doc """
+  Saves what the customer thought of their closed chat. They may change it
+  until they write again.
+
+  `version` is the chat as their screen shows it. If it has moved since, the
+  answer is `{:error, :changed}`.
+  """
+  def rate(%Customer{company_id: company_id, token_hash: hash}, version, attrs) do
+    result =
+      Repo.transact(fn ->
+        with {:ok, chat} <- lock_chat(company_id: company_id, token_hash: hash),
+             true <- (chat.status == :closed and chat.version == version) || {:error, :changed},
+             changeset = Rating.changeset(rating(chat) || new_rating(chat), attrs),
+             {:ok, _} <- Repo.insert_or_update(changeset, log: false) do
+          {:ok, chat}
+        end
+      end)
+
+    with {:ok, chat} <- result do
+      broadcast(inbox_topic(company_id), {:rated, chat.id})
+      broadcast(chat_topic(chat), {:holder, chat |> Repo.preload(:agent) |> holder()})
+      {:ok, chat}
+    end
+  end
+
+  defp new_rating(chat) do
+    closed = Repo.get_by(Event, chat_id: chat.id, version: chat.version)
+
+    %Rating{
+      company_id: chat.company_id,
+      chat_id: chat.id,
+      version: chat.version,
+      user_id: closed && closed.by_id
+    }
   end
 
   ## Sending

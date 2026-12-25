@@ -79,6 +79,16 @@ defmodule WicketdeskWeb.CustomerChannel do
     {:reply, {:ok, page_after(socket.assigns.customer, seq)}, socket}
   end
 
+  defp handle("rate", %{"version" => version, "good" => good} = params, socket)
+       when is_integer(version) and is_boolean(good) do
+    attrs = %{good: good, comment: params["comment"]}
+
+    case Chats.rate(socket.assigns.customer, version, attrs) do
+      {:ok, _chat} -> {:reply, :ok, socket}
+      {:error, _} -> {:reply, {:error, %{reason: "not_accepted"}}, socket}
+    end
+  end
+
   defp handle("typing", _params, socket) do
     Chats.typing(socket.assigns.customer, :customer)
     {:noreply, socket}
@@ -157,12 +167,13 @@ defmodule WicketdeskWeb.CustomerChannel do
 
   defp holder(nil), do: nil
 
-  defp holder(%{version: version, status: status, agent: agent, contact?: contact?}) do
+  defp holder(%{version: version, status: status, agent: agent} = holder) do
     %{
       version: version,
       status: status,
       name: agent && User.first_name(agent),
-      contact: contact?
+      contact: holder.contact?,
+      rating: holder.rating && Map.take(holder.rating, [:good, :comment])
     }
   end
 

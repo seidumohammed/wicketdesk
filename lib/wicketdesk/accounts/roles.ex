@@ -24,5 +24,8 @@ defmodule Wicketdesk.Accounts.Roles do
 
   def can_edit_saved_replies?(role), do: role in [:owner, :manager]
 
+  @doc "The live view of the team, the figures and the log of what staff did."
+  def can_see_reports?(role), do: role in [:owner, :manager]
+
   def can_edit_websites?(role), do: role == :owner
 end

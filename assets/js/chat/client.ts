@@ -26,6 +26,8 @@ export interface Holder {
   name: string | null
   // Whether the company knows how to reach the customer elsewhere.
   contact: boolean
+  // What the customer thought, once the chat is closed.
+  rating: {good: boolean; comment: string | null} | null
 }
 
 export interface Opening {
@@ -153,6 +155,18 @@ export class ChatClient {
     if (now - this.typedAt < TYPING_EVERY_MS) return
     this.typedAt = now
     this.channel.push("typing", {})
+  }
+
+  // Says how the closed chat went. The answer is whether it was saved.
+  rate(good: boolean, comment: string): Promise<boolean> {
+    return new Promise(resolve => {
+      if (!this.connected || this.holder?.status !== "closed") return resolve(false)
+      this.channel
+        .push("rate", {version: this.holder.version, good, comment}, this.options.timeoutMs)
+        .receive("ok", () => resolve(true))
+        .receive("error", () => resolve(false))
+        .receive("timeout", () => resolve(false))
+    })
   }
 
   catchUp(): void {

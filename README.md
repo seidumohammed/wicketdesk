@@ -2,7 +2,7 @@
 
 A live support desk, built with Elixir and Phoenix. A company adds a chat box to its website and answers customers from a shared inbox.
 
-**Status:** stages 1 to 6 of 8 are built. Any company can sign up, chat with customers on a chat page or in a chat box on its own website, and share the chats out among its staff. Staff have private notes, saved replies, tags, search and opening hours. [PLAN.md](PLAN.md) lists every stage and the rules each one follows.
+**Status:** stages 1 to 7 of 8 are built. Any company can sign up, chat with customers on a chat page or in a chat box on its own website, and share the chats out among its staff. Staff have private notes, saved replies, tags, search and opening hours. Managers see the team live, with reports and customer ratings. [PLAN.md](PLAN.md) lists every stage and the rules each one follows.
 
 **Built with:** Elixir 1.20, Phoenix 1.8, LiveView 1.2, PostgreSQL 16, TypeScript, Tailwind CSS 4.
 
@@ -54,6 +54,15 @@ A live support desk, built with Elixir and Phoenix. A company adds a chat box to
 - The history of each chat: who had it, when, and why it moved
 - Opening hours in the company's own time zone. While closed, customers see when it opens and can leave a message with an email or phone number
 - Chats that come in while closed wait in the queue and are given out at the next opening
+
+**For managers**
+
+- A live page with the queue, the longest waits, who is online and how many chats each person has
+- Figures for any period up to a year: customers, first replies, time in the queue and ratings, by day or week and for each person
+- Customers can rate a closed chat as good or not good, with a comment
+- A log of what staff did: moves of chats, and changes to staff, settings, websites and saved replies
+- A CSV download, without message text or contact details
+- Agents cannot open any of these
 
 **Companies and staff**
 
@@ -137,6 +146,22 @@ A live support desk, built with Elixir and Phoenix. A company adds a chat box to
 | The page sets one timer for the next opening or closing | Nothing checks the time again and again |
 | Staff can still take chats while closed | Someone who works late is not stopped |
 
+### For managers
+
+| Decision | Reason |
+|---|---|
+| Everything is counted in visits, and a visit belongs to the day it started | The parts of a report always add up |
+| Each move of a chat stores the number of the newest message | It says which messages belong to which visit, without comparing clocks |
+| Whether the company was closed is stored when the customer writes | Changing the opening hours later does not change old figures |
+| Times leave out customers who wrote while the company was closed | A message left at night would make a quick team look slow |
+| "Usual" is the middle value, not the average | One very long wait does not hide the rest |
+| PostgreSQL works out the figures from the messages and moves | There are no separate totals that could become wrong |
+| Days are cut in the company's time zone | A day has 23 or 25 hours when the clocks change |
+| The live page reads again when something happens, at most once a second | A quiet company costs nothing, and a busy one is not read all the time |
+| A rating names the closing it is about | A page that is out of date cannot rate a later chat |
+| A log entry is saved together with its change | Neither can exist without the other |
+| CSV text that starts like a formula gets an apostrophe | A customer could otherwise put a formula in a manager's spreadsheet |
+
 ## Run it on Windows
 
 You need Erlang 29, Elixir 1.20, PostgreSQL 16 and Node 22. Node is used for checking types and for one test. The settings expect PostgreSQL at `127.0.0.1:5441` with a role named `wicketdesk` that may create databases. The password in `config/dev.exs` is for local use only.
@@ -170,6 +195,8 @@ This checks formatting, compiles with warnings as errors, checks the TypeScript 
 
 The two `*_race_test.exs` files use separate real database connections. Ordinary tests share one connection, which would hide a race.
 
+`reports_test.exs` makes up hundreds of past chats in three time zones, across changes of the clocks. It counts every figure a second time from the raw rows, without SQL, and compares the two.
+
 `two_servers_test.exs` starts separate servers on one database, `wicketdesk_test_servers`, and stops them without warning. It checks that each chat moves once, and that a restart gives people time to come back.
 
 `unreliable_line_test.exs` runs the real customer code in two tabs while connections are cut at random. It then checks that each message was saved once and that both tabs show the same 140 messages in order.
@@ -200,6 +227,9 @@ The GitHub checks build and start this version on Linux with the same scripts.
 - Search shows the newest 50 chats that match.
 - Opening hours have one opening and one closing time a day, and no list of holidays.
 - A message left while closed is answered in the chat. The project sends no email, so staff use the customer's email or phone themselves.
+- The figures are worked out each time a page opens. With 24,000 customers in 90 days, reading them took under two seconds on a laptop.
+- Figures and the activity log cannot be limited to one manager's team. Everyone in the company is included.
+- Changes to settings and staff are in the log from stage 7 onwards. Moves of chats go back to stage 4.
 - A company cannot delete or download its data on its own yet.
 - There is no "forgot password" page, because no email is sent.
 - Creating a company reveals whether an email address already has an account.

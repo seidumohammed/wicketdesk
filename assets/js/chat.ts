@@ -105,11 +105,50 @@ function show(): void {
   everConnected ||= client.connected
   find("chat-welcome").hidden = wanted.length > 0
   find("chat-name-row").hidden = wanted.length > 0
+  showRating()
   showClosed()
   setText(typing, client.typingName ? `${client.typingName} is typing` : "")
   setText(status, statusText())
   status.classList.toggle("status-lost", everConnected && !client.connected)
 }
+
+const rating = find<HTMLFormElement>("chat-rating")
+const ratingComment = find<HTMLTextAreaElement>("chat-rating-comment")
+const ratingResult = find("chat-rating-result")
+// Which closed chat the form is about. Another one starts it again.
+let ratedVersion = 0
+
+function showRating(): void {
+  const {holder} = client
+  const closed = holder?.status === "closed"
+  rating.hidden = !closed
+  if (!closed) return
+  if (ratedVersion !== holder.version) {
+    ratedVersion = holder.version
+    ratingComment.value = holder.rating?.comment ?? ""
+    setText(ratingResult, "")
+  }
+  for (const button of rating.querySelectorAll<HTMLButtonElement>("[data-good]")) {
+    const chosen = String(holder.rating?.good) === button.dataset.good
+    button.setAttribute("aria-pressed", String(chosen))
+  }
+  // Out of the way once a comment is saved, to leave room for the messages.
+  find("chat-rating-more").hidden = !holder.rating || holder.rating.comment !== null
+}
+
+async function rate(good: boolean): Promise<void> {
+  const saved = await client.rate(good, ratingComment.value.trim())
+  setText(ratingResult, saved ? "Thank you. Your answer is saved." : "That was not saved. Try again.")
+}
+
+rating.addEventListener("click", event => {
+  const button = (event.target as HTMLElement).closest<HTMLElement>("[data-good]")
+  if (button) void rate(button.dataset.good === "true")
+})
+rating.addEventListener("submit", event => {
+  event.preventDefault()
+  if (client.holder?.rating) void rate(client.holder.rating.good)
+})
 
 // Someone who is already talking to a person need not know the hours.
 function closedNow(): boolean {

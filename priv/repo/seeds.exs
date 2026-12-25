@@ -130,3 +130,27 @@ for {email, conversations} <- chats do
     IO.puts("Added chats for #{user.company.name}")
   end
 end
+
+# Three months of made-up history, so the reports have something to show.
+Code.require_file("sample_history.ex", __DIR__)
+
+for {email, _conversations} <- chats do
+  user = User |> Repo.get_by!(email: email) |> Repo.preload(:company)
+  old = DateTime.add(DateTime.utc_now(), -2, :day)
+
+  unless Repo.exists?(
+           from c in Chat, where: c.company_id == ^user.company_id and c.last_message_at < ^old
+         ) do
+    staff = Repo.all(from u in User, where: u.company_id == ^user.company_id, select: u.id)
+    now = DateTime.utc_now()
+
+    {:ok, _} =
+      Repo.transact(fn ->
+        first = DateTime.add(now, -90, :day)
+        last = DateTime.add(now, -1, :day)
+        {:ok, Wicketdesk.SampleHistory.add(user.company, staff, 300, first, last)}
+      end)
+
+    IO.puts("Added past chats for #{user.company.name}")
+  end
+end

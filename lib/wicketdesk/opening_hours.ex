@@ -8,6 +8,7 @@ defmodule Wicketdesk.OpeningHours do
   """
 
   alias Wicketdesk.Companies.Company
+  alias Wicketdesk.LocalTime
 
   @days 1..7
 
@@ -52,16 +53,7 @@ defmodule Wicketdesk.OpeningHours do
     end
   end
 
-  defp at(date, time, zone) do
-    case DateTime.new(date, Time.from_iso8601!(time <> ":00"), zone) do
-      {:ok, time} -> time
-      # The clocks go back, so this time comes twice.
-      {:ambiguous, first, _second} -> first
-      # The clocks go forward, so this time does not exist.
-      {:gap, _before, after_gap} -> after_gap
-    end
-    |> DateTime.shift_zone!("Etc/UTC")
-  end
+  defp at(date, time, zone), do: LocalTime.at(date, Time.from_iso8601!(time <> ":00"), zone)
 
   ## From a form
 

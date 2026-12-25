@@ -22,7 +22,7 @@ defmodule Wicketdesk.Assignments do
 
   alias Wicketdesk.Accounts.{Scope, User}
   alias Wicketdesk.Assignments.Router
-  alias Wicketdesk.{Chats, Companies, OpeningHours, Presence, Repo}
+  alias Wicketdesk.{Activity, Chats, Companies, OpeningHours, Presence, Repo}
   alias Wicketdesk.Chats.{Chat, Event}
   alias Wicketdesk.Companies.Company
 
@@ -126,9 +126,21 @@ defmodule Wicketdesk.Assignments do
   @doc "Says whether the caller wants new chats. The ones they have stay."
   def set_accepting(%Scope{user: user, company: company}, accepting?)
       when is_boolean(accepting?) do
-    Repo.update_all(from(u in User, where: u.id == ^user.id and u.company_id == ^company.id),
-      set: [accepting_chats: accepting?]
-    )
+    {:ok, _} =
+      Repo.transact(fn ->
+        {changed, _} =
+          Repo.update_all(
+            from(u in User,
+              where: u.id == ^user.id and u.company_id == ^company.id,
+              where: u.accepting_chats != ^accepting?
+            ),
+            set: [accepting_chats: accepting?]
+          )
+
+        kind = if accepting?, do: :started_chats, else: :stopped_chats
+        if changed == 1, do: Activity.record!(user, kind)
+        {:ok, changed}
+      end)
 
     Companies.announce(company.id)
     if accepting?, do: Router.notify(company.id)
@@ -394,6 +406,8 @@ defmodule Wicketdesk.Assignments do
       company_id: chat.company_id,
       chat_id: chat.id,
       version: chat.version,
+      seq: chat.last_seq,
+      while_closed: kind == :queued and closed?(chat.company_id),
       kind: kind,
       agent_id: chat.agent_id,
       by_id: by_id
@@ -403,6 +417,8 @@ defmodule Wicketdesk.Assignments do
   end
 
   def record(error, _kind, _by_id), do: error
+
+  defp closed?(company_id), do: not OpeningHours.open?(Repo.get!(Company, company_id))
 
   defp lock_user(company_id, id) do
     query =

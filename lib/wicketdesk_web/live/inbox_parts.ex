@@ -140,6 +140,7 @@ defmodule WicketdeskWeb.InboxParts do
   attr :scope, :map, required: true
   attr :mine?, :boolean, required: true
   attr :history, :list, required: true
+  attr :ratings, :map, required: true
   attr :known_tags, :list, required: true
   attr :colleagues, :list, required: true
   attr :pass, :map, required: true
@@ -226,6 +227,9 @@ defmodule WicketdeskWeb.InboxParts do
         <li :for={event <- @history}>
           <span class="quiet">{clock(event.inserted_at, @scope.company)}</span>
           {event_text(event)}
+          <span :if={rating = @ratings[event.version]} class="rated">
+            Rated {if rating.good, do: "good", else: "not good"}<span :if={rating.comment}>: {rating.comment}</span>
+          </span>
         </li>
       </ol>
     </aside>

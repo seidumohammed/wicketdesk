@@ -110,7 +110,7 @@ defmodule WicketdeskWeb.CustomerChannelTest do
     [chat] = Chats.list_chats(ctx.staff)
     {:ok, chat} = Assignments.take(ctx.staff, chat)
     assert_push "holder", %{status: :assigned, version: 2} = holder
-    assert holder == %{status: :assigned, version: 2, name: "Olive", contact: false}
+    assert holder == %{status: :assigned, version: 2, name: "Olive", contact: false, rating: nil}
 
     {:ok, _} = Assignments.close(ctx.staff, chat)
     assert_push "holder", %{status: :closed, name: nil}
@@ -167,5 +167,26 @@ defmodule WicketdeskWeb.CustomerChannelTest do
     assert_reply ref, :ok, _
     assert_push "holder", %{status: :queued, contact: true}
     assert [%{customer_contact: "rae@mail.example"}] = Chats.list_chats(ctx.staff)
+  end
+
+  test "a closed chat can be rated, and the page learns that it is saved", ctx do
+    chat = taken_chat_fixture(ctx.customer, ctx.staff)
+    {:ok, _, socket} = open(ctx)
+
+    early = push(socket, "rate", %{"version" => chat.version, "good" => true, "comment" => ""})
+    assert_reply early, :error, %{reason: "not_accepted"}
+
+    {:ok, chat} = Assignments.close(ctx.staff, chat)
+    params = %{"version" => chat.version, "good" => true, "comment" => "Kind"}
+    ref = push(socket, "rate", params)
+    assert_reply ref, :ok
+    assert_push "holder", %{status: :closed, rating: %{good: true, comment: "Kind"}}
+
+    assert {:ok, %{holder: %{rating: %{good: true}}}, _} = open(ctx)
+
+    for wrong <- [%{}, %{params | "good" => "yes"}, %{params | "comment" => %{}}] do
+      ref = push(socket, "rate", wrong)
+      assert_reply ref, :error, %{reason: _}
+    end
   end
 end

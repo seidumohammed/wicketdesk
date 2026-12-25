@@ -1,7 +1,7 @@
 defmodule WicketdeskWeb.ChatHTML do
   use WicketdeskWeb, :html
 
-  alias Wicketdesk.Chats.Message
+  alias Wicketdesk.Chats.{Message, Rating}
 
   # assets/js/chat.ts fills this in. Text always goes in as text, never HTML.
   def show(assigns) do
@@ -21,6 +21,26 @@ defmodule WicketdeskWeb.ChatHTML do
       </div>
       <p id="chat-typing" class="typing" aria-live="polite"></p>
 
+      <form id="chat-rating" class="rating" hidden>
+        <p id="chat-rating-question" class="font-bold">How did we do?</p>
+        <div role="group" aria-labelledby="chat-rating-question">
+          <button type="button" class="button" data-good="true" aria-pressed="false">Good</button>
+          <button type="button" class="button" data-good="false" aria-pressed="false">
+            Not good
+          </button>
+        </div>
+        <div id="chat-rating-more" hidden>
+          <label for="chat-rating-comment">Anything to add? (optional)</label>
+          <textarea
+            id="chat-rating-comment"
+            class="field"
+            rows="2"
+            maxlength={Rating.longest_comment()}
+          ></textarea>
+          <button class="button">Send comment</button>
+        </div>
+        <p id="chat-rating-result" role="status"></p>
+      </form>
       <div id="chat-closed" class="notice closed-notice" role="status" hidden>
         <p id="chat-closed-when" class="font-bold"></p>
         <p id="chat-closed-message" class="whitespace-pre-line"></p>
