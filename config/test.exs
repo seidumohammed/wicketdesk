@@ -3,6 +3,11 @@ import Config
 # Quick password hashing, only in tests
 config :wicketdesk, :password_rounds, 1
 
+config :wicketdesk, :mailer, :test
+
+# Tests look at the page right after a change. One test sets the real pause.
+config :wicketdesk, :inbox_pause_ms, 0
+
 # Configure your database
 #
 # The MIX_TEST_PARTITION environment variable can be used
@@ -50,7 +55,7 @@ config :phoenix,
 config :wicketdesk,
        :limits,
        Map.new(
-         ~w(sign_in sign_in_address register password chat_open chat_event chat_message
+         ~w(sign_in sign_in_address register password reset reset_address download chat_open chat_event chat_message
             chat_message_address new_chat)a,
          &{&1, {1_000_000, 3600}}
        )

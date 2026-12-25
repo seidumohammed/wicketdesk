@@ -3,10 +3,12 @@ defmodule Wicketdesk.Accounts do
 
   import Ecto.Query
 
-  alias Wicketdesk.Accounts.{Session, User}
-  alias Wicketdesk.{Repo, Token}
+  alias Wicketdesk.Accounts.{PasswordReset, Session, User}
+  alias Wicketdesk.Chats.Message
+  alias Wicketdesk.{Mailer, Repo, Token}
 
   @session_days 7
+  @reset_hours 1
 
   def session_days, do: @session_days
 
@@ -18,14 +20,21 @@ defmodule Wicketdesk.Accounts do
   """
   def get_user_by_email_and_password(email, password)
       when is_binary(email) and is_binary(password) do
-    user = Repo.get_by(User, email: email)
+    user = find_by_email(email)
 
     if User.valid_password?(user, password) and is_nil(user.deactivated_at), do: user
+  end
+
+  # Without anything PostgreSQL cannot store, which nobody's address has.
+  defp find_by_email(email) do
+    if email = Message.clean(email), do: Repo.get_by(User, email: email)
   end
 
   @doc "Starts a session and returns its private token."
   def create_session(%User{id: user_id}) do
     {token, token_hash} = Token.new()
+    # A good moment to forget sign-ins that ended, everyone's included.
+    Repo.delete_all(from s in Session, where: s.inserted_at <= ago(@session_days, "day"))
     Repo.insert!(%Session{user_id: user_id, token_hash: token_hash})
     token
   end
@@ -99,18 +108,127 @@ defmodule Wicketdesk.Accounts do
   def update_password(%User{} = user, current_password, attrs) do
     if User.valid_password?(user, current_password || "") do
       # Hashed here, before the transaction starts.
-      changeset = User.password_changeset(user, attrs)
-
-      Repo.transact(fn ->
-        with {:ok, user} <- Repo.update(changeset) do
-          {:ok, {user, delete_all_sessions(user.id)}}
-        end
-      end)
+      save_password(User.password_changeset(user, attrs))
     else
       {:error,
        user
        |> change_password(attrs)
        |> Ecto.Changeset.add_error(:current_password, "is not correct")}
+    end
+  end
+
+  # Ends every session and every link for a forgotten password.
+  defp save_password(changeset, allowed \\ fn -> :ok end) do
+    result =
+      Repo.transact(fn ->
+        with :ok <- allowed.(),
+             {:ok, user} <- Repo.update(changeset) do
+          Repo.delete_all(from r in PasswordReset, where: r.user_id == ^user.id)
+          {:ok, {user, delete_all_sessions(user.id)}}
+        end
+      end)
+
+    with {:ok, {user, _sessions}} <- result, do: tell_about_new_password(user)
+    result
+  end
+
+  # If someone else did it, this is how the owner of the account finds out.
+  defp tell_about_new_password(user) do
+    if Mailer.on?() do
+      Mailer.send_later(fn ->
+        %{
+          to: user.email,
+          subject: "Your Wicketdesk password was changed",
+          text: """
+          Hello #{User.first_name(user)},
+
+          The password of your Wicketdesk account was just changed, and every browser was signed out.
+
+          If this was not you, choose "Forgot your password?" on the sign-in page now, and tell an owner of your company.
+          """
+        }
+      end)
+    end
+  end
+
+  ## Forgotten passwords
+
+  def reset_hours, do: @reset_hours
+
+  @doc """
+  Emails a link for a new password, if this address has an active account.
+
+  `link` makes the address of the page from a token. Everything happens in
+  the background, so neither the answer nor the time it takes shows whether
+  there is an account. Earlier links keep working until they run out.
+  Otherwise a stranger could cancel a link by asking for another.
+  """
+  def send_password_reset(email, link) when is_binary(email) and is_function(link, 1) do
+    Mailer.send_later(fn ->
+      user = find_by_email(email)
+
+      if user && is_nil(user.deactivated_at) do
+        {token, token_hash} = Token.new()
+
+        Repo.delete_all(
+          from r in PasswordReset, where: r.inserted_at <= ago(@reset_hours, "hour")
+        )
+
+        Repo.insert!(%PasswordReset{user_id: user.id, token_hash: token_hash})
+        reset_email(user, link.(token))
+      end
+    end)
+  end
+
+  defp reset_email(user, address) do
+    %{
+      to: user.email,
+      subject: "Choose a new Wicketdesk password",
+      text: """
+      Hello #{User.first_name(user)},
+
+      Someone asked for a new password for your Wicketdesk account. Open this link to choose one:
+
+      #{address}
+
+      It works once, for one hour. If you did not ask for it, ignore this email. Your password has not changed.
+      """
+    }
+  end
+
+  @doc "Finds the active person a link belongs to, or nil."
+  def get_user_by_reset_token(token) when is_binary(token),
+    do: token |> usable_reset() |> Repo.one()
+
+  def get_user_by_reset_token(_token), do: nil
+
+  defp usable_reset(token) do
+    from u in User,
+      join: r in PasswordReset,
+      on: r.user_id == u.id,
+      where: r.token_hash == ^Token.fingerprint(token),
+      where: r.inserted_at > ago(@reset_hours, "hour"),
+      where: is_nil(u.deactivated_at)
+  end
+
+  @doc """
+  Sets a new password from a link and uses the link up.
+
+  Returns the ended sessions for `disconnect_live/1`, or `{:error, :not_found}`.
+  """
+  def reset_password(token, attrs) when is_binary(token) do
+    with %User{} = user <- get_user_by_reset_token(token) || {:error, :not_found} do
+      # Two people may use one link at the same moment. Only one can delete it.
+      use_up = fn ->
+        case Repo.delete_all(
+               from r in PasswordReset, where: r.token_hash == ^Token.fingerprint(token)
+             ) do
+          {1, _} -> :ok
+          {0, _} -> {:error, :not_found}
+        end
+      end
+
+      save_password(User.password_changeset(user, attrs), use_up)
     end
   end
 end

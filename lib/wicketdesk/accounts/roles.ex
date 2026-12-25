@@ -27,5 +27,11 @@ defmodule Wicketdesk.Accounts.Roles do
   @doc "The live view of the team, the figures and the log of what staff did."
   def can_see_reports?(role), do: role in [:owner, :manager]
 
+  @doc "Deleting one customer's chat for good, for example when they ask for it."
+  def can_delete_chats?(role), do: role in [:owner, :manager]
+
+  @doc "Downloading or deleting everything the company has."
+  def can_manage_data?(role), do: role == :owner
+
   def can_edit_websites?(role), do: role == :owner
 end

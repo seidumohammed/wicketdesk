@@ -32,7 +32,7 @@ defmodule WicketdeskWeb.InvitationHTML do
 
   def gone(assigns) do
     ~H"""
-    <Layouts.narrow flash={@flash} title="This link does not work">
+    <Layouts.narrow flash={@flash} title="This link does not work" panel={false}>
       <:intro>
         It may have been used, cancelled or replaced, or it is more than 7 days old. Ask the person
         who invited you for a new one.

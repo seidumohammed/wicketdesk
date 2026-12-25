@@ -7,7 +7,7 @@ defmodule WicketdeskWeb.ReportController do
   """
   use WicketdeskWeb, :controller
 
-  alias Wicketdesk.{Activity, CSV, Reports}
+  alias Wicketdesk.{Activity, CSV, Limits, Reports}
 
   @headings [
     "Chat",
@@ -27,6 +27,19 @@ defmodule WicketdeskWeb.ReportController do
 
   def chats(conn, params) do
     scope = conn.assigns.current_scope
+
+    case Limits.hit(:download, scope.user.id) do
+      :ok ->
+        send_chats(conn, scope, params)
+
+      {:error, {:too_many, seconds}} ->
+        conn
+        |> put_flash(:error, "Too many downloads. Wait #{Limits.in_words(seconds)}.")
+        |> redirect(to: ~p"/reports")
+    end
+  end
+
+  defp send_chats(conn, scope, params) do
     period = Reports.period(scope, params)
     rows = scope |> Reports.visits(period) |> Enum.map(&row(&1, scope.company.time_zone))
     Activity.record!(scope.user, :downloaded_report, detail: "#{period.from} to #{period.to}")

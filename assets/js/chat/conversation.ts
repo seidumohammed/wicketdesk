@@ -47,6 +47,12 @@ export class Conversation {
     return false
   }
 
+  // The company deleted the chat. Messages that were never sent stay.
+  clear(): void {
+    this.messages.length = 0
+    this.pending = this.pending.filter(({status}) => status !== "saved")
+  }
+
   add(unsent: Unsent): void {
     this.pending.push({...unsent, status: "sending"})
   }

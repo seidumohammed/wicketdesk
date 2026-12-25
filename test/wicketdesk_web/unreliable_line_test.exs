@@ -132,7 +132,7 @@ defmodule WicketdeskWeb.UnreliableLineTest do
     file = Path.join(folder, "unreliable_line.mjs")
 
     {:ok, _} = Application.ensure_all_started(:esbuild)
-    assert Esbuild.run(:chat_test, ["--outfile=#{file}"]) == 0
+    assert Esbuild.run(:chat_test, ["test/unreliable_line.ts", "--outfile=#{file}"]) == 0
     file
   end
 end

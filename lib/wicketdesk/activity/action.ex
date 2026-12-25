@@ -21,7 +21,9 @@ defmodule Wicketdesk.Activity.Action do
         :removed_website,
         :started_chats,
         :stopped_chats,
-        :downloaded_report
+        :downloaded_report,
+        :downloaded_data,
+        :deleted_chat
       ]
 
     field :detail, :string

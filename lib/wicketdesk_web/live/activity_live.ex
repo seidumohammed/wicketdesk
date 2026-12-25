@@ -130,6 +130,8 @@ defmodule WicketdeskWeb.ActivityLive do
       :started_chats -> "#{who} started taking new chats"
       :stopped_chats -> "#{who} stopped taking new chats"
       :downloaded_report -> "#{who} downloaded chats, #{detail}"
+      :downloaded_data -> "#{who} downloaded all company data"
+      :deleted_chat -> "#{who} deleted #{detail} for good"
     end
   end
 

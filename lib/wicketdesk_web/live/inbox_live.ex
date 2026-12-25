@@ -22,6 +22,9 @@ defmodule WicketdeskWeb.InboxLive do
   @typing_every 2_000
   @typing_shown 4_000
   @most_closed 50
+  # Longer lists make every update slow, and nobody reads that far.
+  @most_queued 50
+  @most_team 50
 
   @impl true
   def mount(_params, _session, socket) do
@@ -45,6 +48,7 @@ defmodule WicketdeskWeb.InboxLive do
        typing_timer: nil,
        typed_at: nil
      )
+     |> assign(news_chats: %{}, pausing?: false)
      |> assign(first_seq: 1, last_seq: 0, news: nil, now: DateTime.utc_now())
      |> assign(settings: Assignments.settings(scope))
      |> assign(online: Presence.online_ids(scope.company.id))
@@ -137,22 +141,13 @@ defmodule WicketdeskWeb.InboxLive do
 
   @impl true
   def handle_info({:chat, chat}, socket) do
-    known = Enum.find(socket.assigns.chats, &(&1.id == chat.id))
+    socket = assign(socket, news_chats: add_news(socket.assigns.news_chats, chat))
+    {:noreply, if(socket.assigns.pausing?, do: socket, else: show_news(socket))}
+  end
 
-    # Every change raises one of these, so a lower one is old news.
-    if known && (known.last_seq > chat.last_seq or known.version > chat.version) do
-      {:noreply, socket}
-    else
-      chat = %{chat | preview: chat.preview || (known && known.preview)}
-      others = Enum.reject(socket.assigns.chats, &(&1.id == chat.id))
-
-      {:noreply,
-       socket
-       |> tell_about_new_chat(known, chat)
-       |> refresh_open_chat(chat)
-       |> assign_chats([chat | others])
-       |> recount(known, chat)}
-    end
+  def handle_info(:pause_over, socket) do
+    socket = assign(socket, pausing?: false)
+    {:noreply, if(socket.assigns.news_chats == %{}, do: socket, else: show_news(socket))}
   end
 
   def handle_info({:note, note}, socket), do: {:noreply, receive_note(socket, note)}
@@ -161,6 +156,23 @@ defmodule WicketdeskWeb.InboxLive do
     do: {:noreply, read_details(socket)}
 
   def handle_info({:rated, _other_chat}, socket), do: {:noreply, socket}
+
+  def handle_info({:deleted, id}, socket) do
+    socket =
+      socket
+      |> assign(news_chats: Map.delete(socket.assigns.news_chats, id))
+      |> assign_chats(Enum.reject(socket.assigns.chats, &(&1.id == id)))
+
+    if match?(%{id: ^id}, socket.assigns.chat) do
+      {:noreply,
+       socket |> put_flash(:info, "This chat was deleted.") |> push_patch(to: ~p"/inbox")}
+    else
+      {:noreply, read_colleagues(socket)}
+    end
+  end
+
+  # The same news, for the customer's screen.
+  def handle_info(:deleted, socket), do: {:noreply, socket}
 
   def handle_info(:hours_passed, socket), do: {:noreply, check_hours(socket)}
 
@@ -199,6 +211,50 @@ defmodule WicketdeskWeb.InboxLive do
 
   def handle_info(:typing_ended, socket), do: {:noreply, show_typing(socket, nil)}
 
+  # Every change to any chat reaches every open inbox. The first is shown at
+  # once. Those that follow closely are shown together, so that a rush of
+  # customers does not make each inbox draw its lists again for each of them.
+  defp show_news(socket) do
+    %{news_chats: news, known_chats: before} = socket.assigns
+    socket = news |> Map.values() |> Enum.reduce(socket, &show_chat(&2, &1))
+    pause = Application.fetch_env!(:wicketdesk, :inbox_pause_ms)
+    if pause > 0, do: Process.send_after(self(), :pause_over, pause)
+
+    socket
+    |> assign_chats(Map.values(socket.assigns.known_chats))
+    |> assign(news_chats: %{}, pausing?: pause > 0)
+    |> recount(before)
+  end
+
+  defp add_news(chats, chat), do: Map.put(chats, chat.id, newer(chats[chat.id], chat))
+
+  # Every change raises one of these numbers, so a lower one is old news.
+  defp newer(nil, chat), do: chat
+
+  defp newer(known, chat) do
+    if old_news?(known, chat),
+      do: known,
+      else: %{chat | preview: chat.preview || known.preview}
+  end
+
+  defp old_news?(known, chat),
+    do: known.last_seq > chat.last_seq or known.version > chat.version
+
+  defp show_chat(socket, chat) do
+    known = socket.assigns.known_chats[chat.id]
+
+    if known && old_news?(known, chat) do
+      socket
+    else
+      chat = newer(known, chat)
+
+      socket
+      |> assign(known_chats: Map.put(socket.assigns.known_chats, chat.id, chat))
+      |> tell_about_new_chat(known, chat)
+      |> refresh_open_chat(chat)
+    end
+  end
+
   defp tell_about_new_chat(socket, known, chat) do
     me = socket.assigns.current_scope.user.id
     mine? = &match?(%{agent_id: ^me}, &1)
@@ -211,15 +267,24 @@ defmodule WicketdeskWeb.InboxLive do
   end
 
   defp refresh_open_chat(%{assigns: %{chat: %{id: id} = shown}} = socket, %{id: id} = chat) do
-    socket = assign(socket, chat: chat)
-    if chat.version == shown.version, do: socket, else: read_details(socket)
+    # The person may have moved the chat themselves since this was sent.
+    cond do
+      old_news?(shown, chat) -> socket
+      chat.version == shown.version -> assign(socket, chat: chat)
+      true -> socket |> assign(chat: chat) |> read_details()
+    end
   end
 
   defp refresh_open_chat(socket, _other_chat), do: socket
 
   # Any chat that moves changes how much room a colleague has.
-  defp recount(socket, %{version: version}, %{version: version}), do: socket
-  defp recount(socket, _known, _chat), do: read_colleagues(socket)
+  defp recount(socket, before) do
+    versions = &Map.new(&1, fn {id, chat} -> {id, chat.version} end)
+
+    if versions.(before) == versions.(socket.assigns.known_chats),
+      do: socket,
+      else: read_colleagues(socket)
+  end
 
   defp receive_message(%{assigns: %{chat: %{id: id}, last_seq: last}} = socket, message)
        when message.chat_id == id and message.seq > last do
@@ -260,8 +325,11 @@ defmodule WicketdeskWeb.InboxLive do
     parts = Enum.group_by(chats, &part(&1, me))
     closed = parts |> Map.get(:closed, []) |> Chats.sort_chats() |> Enum.take(@most_closed)
 
+    chats = Enum.reject(chats, &(&1.status == :closed)) ++ closed
+
     assign(socket,
-      chats: Enum.reject(chats, &(&1.status == :closed)) ++ closed,
+      chats: chats,
+      known_chats: Map.new(chats, &{&1.id, &1}),
       queue:
         parts
         |> Map.get(:queue, [])
@@ -273,6 +341,9 @@ defmodule WicketdeskWeb.InboxLive do
       page_title: title
     )
   end
+
+  defp most_queued, do: @most_queued
+  defp most_team, do: @most_team
 
   defp part(%{status: :queued}, _me), do: :queue
   defp part(%{status: :closed}, _me), do: :closed
@@ -390,6 +461,14 @@ defmodule WicketdeskWeb.InboxLive do
       {:noreply, socket |> move(give, &not_passed/2) |> read_colleagues()}
     else
       {:noreply, put_flash(socket, :error, not_passed(:away, socket))}
+    end
+  end
+
+  # The page moves on when the news of it arrives, like everyone else's.
+  def handle_event("delete_chat", _params, socket) do
+    case Chats.delete(socket.assigns.current_scope, socket.assigns.chat) do
+      {:ok, _chat} -> {:noreply, socket}
+      {:error, _} -> {:noreply, put_flash(socket, :error, "This chat was not deleted.")}
     end
   end
 
@@ -548,7 +627,7 @@ defmodule WicketdeskWeb.InboxLive do
             tabindex="0"
             aria-label="Customers in the queue"
           >
-            <li :for={chat <- @queue} id={"queued-#{chat.id}"}>
+            <li :for={chat <- Enum.take(@queue, most_queued())} id={"queued-#{chat.id}"}>
               <.link patch={~p"/inbox/#{chat}"} aria-current={@chat && @chat.id == chat.id && "true"}>
                 <strong>{Chat.label(chat)}</strong>
                 <span data-since={DateTime.to_iso8601(chat.queued_at)}>
@@ -557,6 +636,9 @@ defmodule WicketdeskWeb.InboxLive do
               </.link>
             </li>
           </ol>
+          <p :if={length(@queue) > most_queued()} id="queue-more" class="quiet">
+            and {length(@queue) - most_queued()} more
+          </p>
           <p :if={@opens_at} id="closed-now" class="closed-now">
             Closed until {soon(@opens_at, @current_scope.company)}. New chats wait here.
           </p>
@@ -586,12 +668,20 @@ defmodule WicketdeskWeb.InboxLive do
 
           <%= if @team != [] do %>
             <h2 id="team-title">With colleagues</h2>
-            <.chat_links title="team-title" chats={@team} open={@chat} scope={@current_scope}>
+            <.chat_links
+              title="team-title"
+              chats={Enum.take(@team, most_team())}
+              open={@chat}
+              scope={@current_scope}
+            >
               <:note :let={chat}>
                 {holder_text(chat, @online)}
                 <.moves_on chat={chat} online={@online} away={@away} />
               </:note>
             </.chat_links>
+            <p :if={length(@team) > most_team()} id="team-more" class="quiet p-4">
+              and {length(@team) - most_team()} more. Search finds them.
+            </p>
           <% end %>
 
           <%= if @closed != [] do %>
@@ -652,13 +742,14 @@ defmodule WicketdeskWeb.InboxLive do
                 id={"scroll-#{@chat.id}"}
                 class="chat-scroll"
                 phx-hook="StayAtEnd"
+                role="log"
                 tabindex="0"
                 aria-label="Messages"
               >
                 <.button :if={@first_seq > 1} type="button" phx-click="show_earlier">
                   Show earlier messages
                 </.button>
-                <ol id={"messages-#{@chat.id}"} class="messages" role="log" phx-update="stream">
+                <ol id={"messages-#{@chat.id}"} class="messages" phx-update="stream">
                   <li
                     :for={{id, message} <- @streams.messages}
                     id={id}

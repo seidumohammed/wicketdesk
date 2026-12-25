@@ -21,6 +21,8 @@ interface Page {
 
 // Who has the chat. The version goes up each time it moves.
 export interface Holder {
+  // When the chat began. Another time means that it is another chat.
+  started: string
   version: number
   status: "queued" | "assigned" | "closed"
   name: string | null
@@ -64,6 +66,8 @@ export class ChatClient {
   waiting = false
   typingName: string | null = null
   holder: Holder | null = null
+  // Goes up when the chat was deleted, and everything on screen is old.
+  chatsBefore = 0
   opening: Opening | null = null
 
   private readonly channel: Channel
@@ -95,6 +99,12 @@ export class ChatClient {
       this.setHolder(holder)
       this.options.onChange()
     })
+    this.channel.on("deleted", () => {
+      this.startAgain()
+      this.options.onChange()
+      this.catchUp()
+    })
+    this.channel.on("gone", () => this.refuse())
     this.channel.on("opening", (opening: Opening) => {
       this.opening = opening
       this.options.onChange()
@@ -111,10 +121,14 @@ export class ChatClient {
       .receive("ok", (page: Page & {holder: Holder | null; opening: Opening}) => {
         this.forgetConnection()
         this.connected = true
-        this.setHolder(page.holder)
         this.opening = page.opening
-        this.receive(page.messages)
-        if (page.more) this.catchUp()
+        // The chat may have been deleted while we were away. Then these
+        // messages, which start after the last one we had, are not enough.
+        const another = this.holder && this.holder.started !== page.holder?.started
+        if (another) this.startAgain()
+        this.setHolder(page.holder)
+        this.receive(another ? [] : page.messages)
+        if (another || page.more) this.catchUp()
         this.sendNext()
       })
       .receive("error", ({reason}: {reason: string}) => {
@@ -128,6 +142,12 @@ export class ChatClient {
   // News can arrive before the answer to joining, which is then older.
   private setHolder(holder: Holder | null): void {
     if (holder && holder.version >= (this.holder?.version ?? 0)) this.holder = holder
+  }
+
+  private startAgain(): void {
+    this.chatsBefore += 1
+    this.holder = null
+    this.conversation.clear()
   }
 
   private refuse(): void {

@@ -21,7 +21,7 @@ defmodule Wicketdesk.MixProject do
   def application do
     [
       mod: {Wicketdesk.Application, []},
-      extra_applications: [:logger, :runtime_tools]
+      extra_applications: [:logger, :runtime_tools, :inets, :ssl]
     ]
   end
 
@@ -53,7 +53,8 @@ defmodule Wicketdesk.MixProject do
       {:gettext, "~> 1.0"},
       {:jason, "~> 1.2"},
       {:tz, "~> 0.28"},
-      {:bandit, "~> 1.5"}
+      {:bandit, "~> 1.5"},
+      {:sobelow, "~> 0.14", only: [:dev, :test], runtime: false}
     ]
   end
 

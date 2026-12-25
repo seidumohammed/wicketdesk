@@ -223,6 +223,56 @@
     background: var(--color-ink);
   }
 
+  .button-danger {
+    border-color: var(--color-danger);
+    color: var(--color-danger);
+  }
+
+  .button-danger:hover {
+    background: var(--color-danger);
+    border-color: var(--color-danger);
+    color: #fff;
+  }
+
+  .bottom {
+    padding: 1rem;
+    text-align: center;
+  }
+
+  .prose {
+    max-width: 42rem;
+    margin: 0 auto;
+  }
+
+  .prose h2 {
+    margin-top: 2rem;
+  }
+
+  .prose p,
+  .prose ul {
+    margin-top: 0.75rem;
+  }
+
+  .prose ul {
+    padding-left: 1.25rem;
+    list-style: disc;
+  }
+
+  .delete-chat {
+    margin-top: 1.5rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--color-line);
+  }
+
+  .delete-chat summary {
+    padding: 0.5rem 0;
+    cursor: pointer;
+  }
+
+  .delete-chat p {
+    margin-bottom: 0.75rem;
+  }
+
   .notice {
     background: var(--color-cream);
     border-radius: 0.375rem;

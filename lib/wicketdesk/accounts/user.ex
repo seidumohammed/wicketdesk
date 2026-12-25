@@ -4,6 +4,7 @@ defmodule Wicketdesk.Accounts.User do
   import Ecto.Changeset
 
   alias Wicketdesk.Accounts.Roles
+  alias Wicketdesk.Chats.Message
   alias Wicketdesk.Password
 
   schema "users" do
@@ -33,7 +34,7 @@ defmodule Wicketdesk.Accounts.User do
   def registration_changeset(user, attrs, opts \\ []) do
     user
     |> cast(attrs, [:name, :email])
-    |> update_change(:name, &String.trim/1)
+    |> update_change(:name, &Message.clean/1)
     |> validate_required([:name])
     |> validate_length(:name, max: 80)
     |> validate_email()
@@ -44,7 +45,7 @@ defmodule Wicketdesk.Accounts.User do
   @doc "Shared with invitations, so both accept the same addresses."
   def validate_email(changeset) do
     changeset
-    |> update_change(:email, &String.trim/1)
+    |> update_change(:email, &Message.clean/1)
     |> validate_required([:email])
     |> validate_format(:email, ~r/^[^@,;\s]+@[^@,;\s]+$/,
       message: "must have the @ sign and no spaces"

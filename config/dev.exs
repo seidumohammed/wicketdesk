@@ -56,6 +56,9 @@ config :wicketdesk, WicketdeskWeb.Endpoint,
 # Allows priv/repo/seeds.exs, which creates accounts with a known password.
 config :wicketdesk, sample_data: true
 
+# Emails are written here as text files.
+config :wicketdesk, :mailer, {:folder, Path.expand("../tmp/mail", __DIR__)}
+
 # Do not include metadata nor timestamps in development logs
 config :logger, :default_formatter, format: "[$level] $message\n"
 

@@ -18,6 +18,9 @@ config :wicketdesk, :limits,
   sign_in_address: {30, 900},
   register: {5, 3600},
   password: {10, 900},
+  reset: {3, 3600},
+  reset_address: {20, 3600},
+  download: {10, 3600},
   chat_open: {120, 60},
   chat_event: {120, 60},
   chat_message: {20, 60},
@@ -27,7 +30,16 @@ config :wicketdesk, :limits,
 # How long someone may be offline before their chats go to a colleague.
 config :wicketdesk, :handover_ms, 30_000
 
+# How long an open inbox collects changes before it shows them together.
+config :wicketdesk, :inbox_pause_ms, 250
+
 config :wicketdesk, :registration_open, true
+
+# How emails go out. See `Wicketdesk.Mailer`.
+config :wicketdesk, :mailer, :off
+
+# Shown on the privacy page, for questions about personal data.
+config :wicketdesk, :contact_email, nil
 
 # Configure the endpoint
 config :wicketdesk, WicketdeskWeb.Endpoint,
@@ -56,9 +68,9 @@ config :esbuild,
     cd: Path.expand("../assets", __DIR__),
     env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
   ],
-  # The chat client, packed for Node. Used by unreliable_line_test.exs.
+  # The chat client, packed for Node. The tests name the file.
   chat_test: [
-    args: ~w(test/unreliable_line.ts --bundle --target=es2022 --format=esm --log-level=warning),
+    args: ~w(--bundle --target=es2022 --format=esm --log-level=warning),
     cd: Path.expand("../assets", __DIR__),
     env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__)]}
   ]

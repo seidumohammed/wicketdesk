@@ -12,7 +12,7 @@ defmodule Wicketdesk.Companies do
   alias Wicketdesk.Accounts
   alias Wicketdesk.Accounts.{Roles, Scope, User}
   alias Wicketdesk.Companies.{Company, Invitation, SavedReply, Website}
-  alias Wicketdesk.{Activity, Assignments, Repo, Token}
+  alias Wicketdesk.{Activity, Assignments, CompanyData, Repo, Token}
 
   @invitation_days 7
   @most_websites 10
@@ -87,7 +87,42 @@ defmodule Wicketdesk.Companies do
   end
 
   @doc """
-  Follows the opening hours only. Sends `{:hours, company}`.
+  Deletes the company for good, with its staff and chats.
+
+  Only an owner may do this, with their password and the company's name.
+  Everyone's open pages are closed.
+  """
+  def delete_company(%Scope{user: user} = scope, password, name) do
+    if User.valid_password?(user, password) do
+      result =
+        as_active_staff(scope, fn actor ->
+          company = get_company(scope)
+
+          cond do
+            not Roles.can_manage_data?(actor.role) -> {:error, :not_allowed}
+            String.trim(name) != company.name -> {:error, :wrong_name}
+            true -> {:ok, {all_sessions(scope), CompanyData.delete!(company)}}
+          end
+        end)
+
+      with {:ok, {sessions, company}} <- result do
+        Accounts.disconnect_live(sessions)
+        # It finds nothing and stops.
+        Assignments.Router.notify(company.id)
+        Phoenix.PubSub.broadcast(Wicketdesk.PubSub, hours_topic(company.id), :company_deleted)
+        {:ok, company}
+      end
+    else
+      {:error, :wrong_password}
+    end
+  end
+
+  defp all_sessions(scope),
+    do: Enum.flat_map(list_staff(scope), &Accounts.list_session_hashes(&1.id))
+
+  @doc """
+  Follows the opening hours only. Sends `{:hours, company}`, or
+  `:company_deleted`.
 
   Customers use this. They do not need to hear about every change to staff.
   """

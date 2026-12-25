@@ -232,6 +232,18 @@ defmodule WicketdeskWeb.InboxParts do
           </span>
         </li>
       </ol>
+
+      <details
+        :if={Roles.can_delete_chats?(@scope.user.role)}
+        id={"delete-chat-#{@chat.id}"}
+        class="delete-chat"
+      >
+        <summary>Delete this chat</summary>
+        <p>
+          Messages, notes, contact details and history go for good, for everyone. This cannot be undone.
+        </p>
+        <.button class="button button-danger" phx-click="delete_chat">Delete for good</.button>
+      </details>
     </aside>
     """
   end

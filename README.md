@@ -2,7 +2,7 @@
 
 A live support desk, built with Elixir and Phoenix. A company adds a chat box to its website and answers customers from a shared inbox.
 
-**Status:** stages 1 to 7 of 8 are built. Any company can sign up, chat with customers on a chat page or in a chat box on its own website, and share the chats out among its staff. Staff have private notes, saved replies, tags, search and opening hours. Managers see the team live, with reports and customer ratings. [PLAN.md](PLAN.md) lists every stage and the rules each one follows.
+**Status:** all 8 stages are built. Any company can sign up, chat with customers on a chat page or in a chat box on its own website, and share the chats out among its staff. Staff have private notes, saved replies, tags, search and opening hours. Managers see the team live, with reports and customer ratings. [The case study](docs/case-study.md) tells how it was built and what went wrong. [PLAN.md](PLAN.md) lists every stage and the rules each one follows.
 
 **Built with:** Elixir 1.20, Phoenix 1.8, LiveView 1.2, PostgreSQL 16, TypeScript, Tailwind CSS 4.
 
@@ -73,6 +73,21 @@ A live support desk, built with Elixir and Phoenix. A company adds a chat box to
 - Someone turned off loses access at once, even on a page they already have open
 - The team page updates by itself when a colleague changes something
 - Change your password, which signs out your other browsers
+- Choose a new password with a link sent by email, once an email service is set up
+
+**Privacy**
+
+- A page that says what is stored, where and for how long
+- An owner can download everything the company has stored, or delete it
+- Owners and managers can delete one customer's chat
+
+## Measured
+
+| What | Result |
+|---|---|
+| [Load](docs/load-test.md) | 1,000 customers and 50 agents on one laptop, 9,000 messages, none lost or repeated |
+| [Accessibility](docs/accessibility.md) | Automatic and keyboard checks, and what was not checked |
+| [Security](docs/security.md) | What was checked, what was fixed and what is still open |
 
 ## Design decisions
 
@@ -86,7 +101,10 @@ A live support desk, built with Elixir and Phoenix. A company adds a chat box to
 | Accounts are turned off, not deleted | Past chats will need to show who answered |
 | Only fingerprints of session and invitation tokens are stored | A leaked database does not give anyone a working link |
 | Losing a role cancels invitations that person sent | Otherwise they keep a way to let people in |
-| Invitation links are shown on screen, not emailed | The project sends no email, so there is no mail service to run |
+| Invitation links are shown on screen, not emailed | Inviting people works without an email service |
+| A password link is used up by deleting it | Of two uses at the same moment, only one can delete it |
+| "Forgot your password?" gives the same answer for every address | The page does not reveal who has an account |
+| A new password ends every session and the person gets an email | If a stranger did it, they lose access and the owner of the account knows |
 | Passwords are hashed before a database transaction starts | Hashing is slow on purpose and would hold locks |
 
 ### Chat
@@ -129,6 +147,23 @@ A live support desk, built with Elixir and Phoenix. A company adds a chat box to
 | Who is online comes from open pages and is never saved | It is a hint for choosing, not a permission |
 | The database refuses a chat that is both waiting and held | The rule holds even if the code is wrong |
 | A chat keeps its first place if it goes back to the queue | Nobody waits twice |
+
+### Many people at once
+
+| Decision | Reason |
+|---|---|
+| An open inbox shows the first change at once and collects those that follow for a quarter of a second | In a rush, each of 50 inboxes had to draw its lists again for each of 1,000 customers |
+| The queue and the colleagues' list show 50 chats and count the rest | Nobody reads further, and long lists made every update slow |
+| Requests to hand out chats that are waiting together get one answer | One look at the queue answers all of them |
+
+### Privacy
+
+| Decision | Reason |
+|---|---|
+| Deleting really deletes, with nothing kept behind | It is what the person asked for |
+| Downloading or deleting a company's data asks for the password again | An unlocked computer is not enough |
+| The download is sent in small parts | A large company does not fill the server's memory |
+| The log says who deleted a chat, without the customer's name | The name should be gone too |
 
 ### Daily tools
 
@@ -193,7 +228,11 @@ scripts\dev mix check
 
 This checks formatting, compiles with warnings as errors, checks the TypeScript types, builds the page files and runs all tests. Tests use their own database, `wicketdesk_test`.
 
-The two `*_race_test.exs` files use separate real database connections. Ordinary tests share one connection, which would hide a race.
+`security_test.exs` lists every page of the app with who may open it. A new page without an entry fails the test.
+
+`deleted_chat_test.exs` deletes a chat while the real customer code has it open.
+
+The `*_race_test.exs` files use separate real database connections. Ordinary tests share one connection, which would hide a race.
 
 `reports_test.exs` makes up hundreds of past chats in three time zones, across changes of the clocks. It counts every figure a second time from the raw rows, without SQL, and compares the two.
 
@@ -211,6 +250,8 @@ Live at [wicketdesk.onrender.com](https://wicketdesk.onrender.com). The free ser
 | `SECRET_KEY_BASE` | Protects sign-ins. Render makes one |
 | `PHX_HOST` | Only for a domain of your own |
 | `CLIENT_ADDRESS_HEADER` | The header that holds the visitor's address. See below |
+| `BREVO_API_KEY`, `EMAIL_FROM` | For the emails about forgotten passwords. Without both, the page says that it cannot send any |
+| `CONTACT_EMAIL` | The address on the privacy page |
 | `OPEN_REGISTRATION` | `false` stops new companies from signing up |
 | `DATABASE_SSL` | `false` only for a database on the same computer |
 
@@ -223,15 +264,15 @@ The GitHub checks build and start this version on Linux with the same scripts.
 - The chat box needs a browser from 2023 or later.
 - Customers need a browser that allows WebSockets.
 - A customer who clears their browser data starts a new chat.
-- The inbox shows up to 100 chats, the queue first.
+- The inbox starts with up to 100 chats, the queue first.
 - Search shows the newest 50 chats that match.
 - Opening hours have one opening and one closing time a day, and no list of holidays.
-- A message left while closed is answered in the chat. The project sends no email, so staff use the customer's email or phone themselves.
+- A message left while closed is answered in the chat. Customers get no email about it, so staff use the customer's email or phone themselves.
 - The figures are worked out each time a page opens. With 24,000 customers in 90 days, reading them took under two seconds on a laptop.
 - Figures and the activity log cannot be limited to one manager's team. Everyone in the company is included.
 - Changes to settings and staff are in the log from stage 7 onwards. Moves of chats go back to stage 4.
-- A company cannot delete or download its data on its own yet.
-- There is no "forgot password" page, because no email is sent.
+- Old chats are kept until someone deletes them. There is no automatic deletion.
+- Email addresses are not confirmed when someone signs up.
 - Creating a company reveals whether an email address already has an account.
 
 ## Fonts

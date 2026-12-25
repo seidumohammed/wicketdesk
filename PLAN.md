@@ -1,6 +1,6 @@
 # Wicketdesk: live support chat
 
-Status: stages 1 to 7 of 8 are built. The other stages are planned. How to run it is in the [README](README.md).
+Status: all 8 stages are built. How to run it is in the [README](README.md).
 
 Wicketdesk lets a company add a chat box to its website and answer customers from a shared inbox. A chat goes to one available agent. If that agent disconnects, the chat is passed on once, with every message still there.
 
@@ -63,7 +63,7 @@ An agent's internet drops while a customer is typing. The system must decide whe
 | Database | PostgreSQL 16 | Row locks, database rules and built-in search |
 | Who is online | Phoenix Presence | Tracks several tabs for one person. It is treated as a hint, never as the final answer |
 | Timers | Supervised processes, with deadlines saved in PostgreSQL | A restarted process can pick up where the old one stopped |
-| Sign-in | Started from Phoenix's own generator, then cut down | The generator relies on email links, and this project sends no email. Passwords use Erlang's built-in PBKDF2, because the suggested library took about 4 seconds for each one |
+| Sign-in | Started from Phoenix's own generator, then cut down | The generator relies on email links, and this project sent no email at first. Passwords use Erlang's built-in PBKDF2, because the suggested library took about 4 seconds for each one |
 | Hosting | Render and Neon free plans | Render supports Elixir directly, and other projects here plan to use both |
 
 Exact versions are fixed when stage 1 starts. The versions above were current on 24 December 2026.
@@ -104,7 +104,7 @@ Each stage ends with passing tests, a browser check at desktop and phone size, a
 
 The project goes live after stage 3, so there is something to show early.
 
-**Load test target:** 1,000 connected customers and 50 agents, with no lost or repeated messages. This is a goal, not a result. We publish what we measure, even if it is lower. The free server is too small for this test, so it runs on your own computer and the report says so.
+**Load test target:** 1,000 connected customers and 50 agents, with no lost or repeated messages. This was the goal, and [the test reached it](docs/load-test.md) after two problems in the inbox were fixed. The free server is too small for this test, so it ran on a laptop.
 
 ## Rules that hold in every stage
 
@@ -122,13 +122,17 @@ The project goes live after stage 3, so there is something to show early.
 
 Stage 3 had a private demo for each visitor. It was removed in stage 4, because the project is now a product that companies sign up for.
 
-Still needed before asking companies to depend on it, planned for stage 8:
+Built in stage 8: a way back in after a forgotten password, downloading and deleting a company's data, deleting one customer's chat, and a privacy page.
 
-- A way back in after a forgotten password, which needs an email service
-- Downloading and deleting a company's data, and deleting one customer's chat
-- A privacy page that says what is stored and for how long
-- Separate limits for each visitor on the live site
-- A paid server that does not sleep
+Still needed before asking companies to depend on it:
+
+- An email service, set up in Render, for forgotten passwords
+- Separate limits for each visitor on the live site. The setting and a test for it exist, but someone must try it there
+- A paid server that does not sleep, and a database plan with longer backups than 6 hours
+- A lawyer's look at the privacy page, and terms of use
+- Confirming email addresses at sign-up
+- Automatic deletion of old chats
+- Someone who is told when the live site fails
 
 **Limits of free hosting**
 
@@ -211,7 +215,7 @@ Other names that were free in the same domain and GitHub check: Chatwicket, Bell
 
 ## Not planned
 
-AI replies, email, WhatsApp, phone or video calls, file uploads, a mobile app, payments, automatic translation, and running the live version on several servers.
+AI replies, answering customers by email, WhatsApp, phone or video calls, file uploads, a mobile app, payments, automatic translation, and running the live version on several servers.
 
 ## Sample data
 

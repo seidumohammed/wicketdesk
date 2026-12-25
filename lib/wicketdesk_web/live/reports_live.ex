@@ -118,7 +118,7 @@ defmodule WicketdeskWeb.ReportsLive do
 
       <section class="panel mt-6" aria-labelledby="people-title">
         <h2 id="people-title">People</h2>
-        <div class="table-scroll" tabindex="0" role="region" aria-labelledby="people-title">
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Figures for each person">
           <table id="people">
             <thead>
               <tr>

@@ -16,6 +16,7 @@ defmodule WicketdeskWeb.SessionHTML do
         />
         <.button variant="primary">Sign in</.button>
       </.form>
+      <:footer><.link href={~p"/forgot-password"}>Forgot your password?</.link></:footer>
       <:footer>New here? <.link href={~p"/register"}>Create a company</.link></:footer>
     </Layouts.narrow>
     """

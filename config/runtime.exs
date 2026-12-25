@@ -58,4 +58,11 @@ if config_env() == :prod do
 
   # Anyone may create a company, unless this is set to "false".
   config :wicketdesk, :registration_open, System.get_env("OPEN_REGISTRATION") != "false"
+
+  # Without both of these no email is sent, and the pages say so.
+  key = System.get_env("BREVO_API_KEY", "")
+  from = System.get_env("EMAIL_FROM", "")
+  if key != "" and from != "", do: config(:wicketdesk, :mailer, {:brevo, key, from})
+
+  config :wicketdesk, :contact_email, System.get_env("CONTACT_EMAIL")
 end

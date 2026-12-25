@@ -50,6 +50,8 @@ defmodule Wicketdesk.Search do
 
   @doc "Chats with this tag, newest first."
   def tagged(%Scope{company: company}, tag) do
+    tag = String.replace(tag, "\0", "")
+
     Repo.all(
       from c in Chat,
         where: c.company_id == ^company.id and fragment("? @> ARRAY[?]::varchar[]", c.tags, ^tag),

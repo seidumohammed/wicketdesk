@@ -34,6 +34,7 @@ let everConnected = false
 
 // Rows are kept and reused, so a screen reader announces only new messages.
 const rows = new Map<string, HTMLLIElement>()
+let chatsBefore = 0
 
 function rowFor(rowKey: string, message: Message | Pending): HTMLLIElement {
   let row = rows.get(rowKey)
@@ -82,6 +83,11 @@ function setNote(row: HTMLLIElement, text: string, retryId?: string): void {
 
 function show(): void {
   const {messages, pending} = client.conversation
+  if (chatsBefore !== client.chatsBefore) {
+    chatsBefore = client.chatsBefore
+    rows.clear()
+    list.replaceChildren()
+  }
   const nearEnd = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80
 
   const wanted: HTMLLIElement[] = []

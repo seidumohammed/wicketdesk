@@ -15,9 +15,12 @@ defmodule WicketdeskWeb.ChatHTML do
         <button :if={@framed?} id="chat-close" type="button" class="button">Close</button>
       </header>
 
-      <div id="chat-scroll" class="chat-scroll" tabindex="0" aria-label="Messages">
-        <p id="chat-welcome" class="quiet">Write to us here. You do not need an account.</p>
-        <ol id="chat-messages" class="messages" role="log"></ol>
+      <div id="chat-scroll" class="chat-scroll" role="log" tabindex="0" aria-label="Messages">
+        <p id="chat-welcome" class="quiet">
+          Write to us here. You do not need an account.
+          <a href={~p"/privacy"} target="_blank">How your chat is stored</a>
+        </p>
+        <ol id="chat-messages" class="messages"></ol>
       </div>
       <p id="chat-typing" class="typing" aria-live="polite"></p>
 

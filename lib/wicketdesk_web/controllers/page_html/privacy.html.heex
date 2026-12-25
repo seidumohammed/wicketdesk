@@ -1,0 +1,85 @@
+<Layouts.public flash={@flash}>
+  <article class="prose">
+    <h1>Privacy</h1>
+    <p>
+      Wicketdesk is a chat desk that companies use to answer their customers. This page says what it
+      stores, for how long, and how to have it deleted.
+    </p>
+
+    <h2>If you write to a company here</h2>
+    <p>
+      You do not need an account. The company you write to decides how your chat is used, so ask that
+      company if you want to see, correct or delete it. It can delete your whole chat at any time.
+    </p>
+    <p>We store:</p>
+    <ul>
+      <li>your messages, and when you sent them</li>
+      <li>your name, email address or phone number, if you choose to give them</li>
+      <li>your rating and comment, if you give one</li>
+      <li>tags and private notes that the company's staff add, and who answered you</li>
+    </ul>
+    <p>
+      Your browser keeps a random key, so that you find your chat again when you come back, and any
+      message that has not been sent yet. If you clear your browser's data, you lose the way back to
+      your chat, but the company still has it. The chat uses no cookies when it is shown on a
+      company's own website.
+    </p>
+
+    <h2>If you work for a company that uses Wicketdesk</h2>
+    <p>We store:</p>
+    <ul>
+      <li>your name, email address and role</li>
+      <li>your password as a hash, which cannot be turned back into the password</li>
+      <li>when you signed in, for {@session_days} days</li>
+      <li>your messages and notes, and a log of what you changed and which chats you had</li>
+    </ul>
+    <p>
+      Signing in sets one cookie, which is needed to keep you signed in. If your account is turned
+      off, your name stays with the chats you answered until the company is deleted.
+    </p>
+
+    <h2>What we do not do</h2>
+    <p>
+      There is no advertising, no tracking and no analytics. Nothing is sold. Message text is kept
+      out of the server's logs.
+    </p>
+
+    <h2>How long</h2>
+    <ul>
+      <li>
+        Chats are kept until the company deletes them, or deletes itself. Nothing is deleted
+        automatically because of its age.
+      </li>
+      <li>
+        Deleted data is gone from the app at once. The database host can go back 6 hours, so it is
+        gone from there after that.
+      </li>
+      <li>
+        Internet addresses are counted in memory for up to an hour, to stop abuse. They are not saved
+        in the database. The hosting company keeps its own logs of requests.
+      </li>
+    </ul>
+
+    <h2>Where</h2>
+    <p>
+      The app runs at Render and the database at Neon, both in Frankfurt, Germany. {if @email?,
+        do: "Emails about passwords are sent by Brevo.",
+        else: "This server sends no email."}
+    </p>
+
+    <h2>Owners of a company</h2>
+    <p>
+      You can download everything your company has stored, or delete it, from Company and then
+      Company data.
+    </p>
+
+    <h2>Questions</h2>
+    <p :if={@contact}>
+      Write to <a href={"mailto:#{@contact}"}>{@contact}</a>.
+    </p>
+    <p :if={is_nil(@contact)}>
+      Ask the company you are writing to. The people who run this server have not given a contact
+      address yet.
+    </p>
+  </article>
+</Layouts.public>

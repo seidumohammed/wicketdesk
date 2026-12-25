@@ -253,6 +253,16 @@ defmodule WicketdeskWeb.CompanyLive do
             <p>Answers your team can reuse.</p>
             <.button navigate={~p"/company/replies"} class="button mt-3">Open saved replies</.button>
           </section>
+
+          <section
+            :if={Roles.can_manage_data?(@current_scope.user.role)}
+            class="panel"
+            aria-labelledby="data-title"
+          >
+            <h2 id="data-title">Company data</h2>
+            <p>Download a copy of everything, or delete the company.</p>
+            <.button href={~p"/company/data"} class="button mt-3">Open company data</.button>
+          </section>
         </div>
       </div>
     </Layouts.app>

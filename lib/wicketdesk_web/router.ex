@@ -52,6 +52,8 @@ defmodule WicketdeskWeb.Router do
     post "/register", RegistrationController, :create
     get "/sign-in", SessionController, :new
     post "/sign-in", SessionController, :create
+    get "/forgot-password", PasswordResetController, :new
+    post "/forgot-password", PasswordResetController, :create
   end
 
   scope "/", WicketdeskWeb do
@@ -61,12 +63,23 @@ defmodule WicketdeskWeb.Router do
     get "/chat/:key", ChatController, :show
     get "/join", InvitationController, :show
     post "/join", InvitationController, :accept
+    get "/new-password", PasswordResetController, :edit
+    post "/new-password", PasswordResetController, :update
+    get "/privacy", PageController, :privacy
   end
 
   scope "/", WicketdeskWeb do
     pipe_through [:browser, :require_signed_in, :require_reports]
 
     get "/reports/chats.csv", ReportController, :chats
+  end
+
+  scope "/company/data", WicketdeskWeb do
+    pipe_through [:browser, :require_signed_in, :require_owner]
+
+    get "/", CompanyDataController, :show
+    post "/download", CompanyDataController, :download
+    post "/delete", CompanyDataController, :delete
   end
 
   scope "/", WicketdeskWeb do

@@ -100,6 +100,17 @@ defmodule WicketdeskWeb.Auth do
     end
   end
 
+  def require_owner(conn, _opts) do
+    if Roles.can_manage_data?(conn.assigns.current_scope.user.role) do
+      conn
+    else
+      conn
+      |> put_flash(:error, "Only owners can open that page.")
+      |> redirect(to: ~p"/inbox")
+      |> halt()
+    end
+  end
+
   defp remember_page(%{method: "GET"} = conn),
     do: put_session(conn, :return_to, current_path(conn))
 

@@ -36,6 +36,8 @@ jobs:
           node-version: 22
       - run: mix deps.get
       - run: mix assets.setup
+      # Fails if a library here has a known security problem.
+      - run: mix hex.audit
       - run: mix check
 
   # Builds and starts the live version with the same scripts as the host.

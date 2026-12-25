@@ -15,7 +15,8 @@ defmodule Wicketdesk.Application do
         Wicketdesk.Repo,
         {Phoenix.PubSub, name: Wicketdesk.PubSub},
         Wicketdesk.Presence,
-        Wicketdesk.Limits
+        Wicketdesk.Limits,
+        {Task.Supervisor, name: Wicketdesk.Tasks}
       ] ++
         Wicketdesk.Assignments.Router.children() ++
         [

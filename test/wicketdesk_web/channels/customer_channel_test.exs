@@ -110,7 +110,9 @@ defmodule WicketdeskWeb.CustomerChannelTest do
     [chat] = Chats.list_chats(ctx.staff)
     {:ok, chat} = Assignments.take(ctx.staff, chat)
     assert_push "holder", %{status: :assigned, version: 2} = holder
-    assert holder == %{status: :assigned, version: 2, name: "Olive", contact: false, rating: nil}
+
+    assert Map.delete(holder, :started) ==
+             %{status: :assigned, version: 2, name: "Olive", contact: false, rating: nil}
 
     {:ok, _} = Assignments.close(ctx.staff, chat)
     assert_push "holder", %{status: :closed, name: nil}

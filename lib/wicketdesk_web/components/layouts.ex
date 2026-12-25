@@ -59,6 +59,7 @@ defmodule WicketdeskWeb.Layouts do
     ~H"""
     <header class="top"><.brand href={~p"/"} /></header>
     <main id="main" class="page">{render_slot(@inner_block)}</main>
+    <footer class="bottom"><.link href={~p"/privacy"}>Privacy</.link></footer>
     <.flash_group flash={@flash} />
     """
   end
@@ -66,6 +67,7 @@ defmodule WicketdeskWeb.Layouts do
   @doc "One short form in the middle of the page."
   attr :flash, :map, required: true
   attr :title, :string, required: true
+  attr :panel, :boolean, default: true, doc: "false for a page with only a few words"
   slot :intro
   slot :inner_block
   slot :footer
@@ -76,7 +78,7 @@ defmodule WicketdeskWeb.Layouts do
       <div class="mx-auto max-w-sm">
         <h1>{@title}</h1>
         <p :for={intro <- @intro} class="quiet mt-1">{render_slot(intro)}</p>
-        <div :if={@inner_block != []} class="panel mt-5">{render_slot(@inner_block)}</div>
+        <div :if={@panel} class="panel mt-5">{render_slot(@inner_block)}</div>
         <p :for={footer <- @footer} class="mt-4">{render_slot(footer)}</p>
       </div>
     </.public>

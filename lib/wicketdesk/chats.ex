@@ -14,8 +14,8 @@ defmodule Wicketdesk.Chats do
 
   import Ecto.Query
 
-  alias Wicketdesk.Accounts.{Scope, User}
-  alias Wicketdesk.Assignments
+  alias Wicketdesk.Accounts.{Roles, Scope, User}
+  alias Wicketdesk.{Activity, Assignments}
   alias Wicketdesk.Chats.{Chat, Customer, Event, Message, Note, Rating}
   alias Wicketdesk.Companies.Company
   alias Wicketdesk.{Repo, Token}
@@ -56,8 +56,8 @@ defmodule Wicketdesk.Chats do
   Follows one chat. Subscribe before reading messages, so that nothing can
   arrive unseen between the two.
 
-  Sends `{:message, message}`, `{:typing, who}` and `{:holder, holder}`, which
-  says who has the chat now. A customer can follow their chat before it exists.
+  Sends `{:message, message}`, `{:typing, who}`, `:deleted` and
+  `{:holder, holder}`, which says who has the chat now. A customer can follow their chat before it exists.
   """
   def subscribe(chat_or_customer) do
     Phoenix.PubSub.subscribe(Wicketdesk.PubSub, chat_topic(chat_or_customer))
@@ -69,7 +69,7 @@ defmodule Wicketdesk.Chats do
 
   @doc """
   Follows a company's list of chats. Sends `{:chat, chat}`,
-  `{:note, note}` and `{:rated, chat_id}`.
+  `{:note, note}`, `{:rated, chat_id}` and `{:deleted, chat_id}`.
   Only staff may be subscribed to this.
   """
   def subscribe_inbox(%Scope{company: company}) do
@@ -301,6 +301,36 @@ defmodule Wicketdesk.Chats do
     )
   end
 
+  @doc """
+  Deletes a chat for good: messages, notes, tags, ratings and history.
+
+  Nothing about the customer is left. The log keeps only the chat's number
+  and who deleted it. If the customer writes again, they start a new chat.
+  """
+  def delete(%Scope{company: company, user: user}, %Chat{id: id}) do
+    result =
+      Repo.transact(fn ->
+        with {:ok, chat} <- lock_chat(id: id, company_id: company.id),
+             %User{deactivated_at: nil} = actor <- Repo.get(User, user.id),
+             true <- Roles.can_delete_chats?(actor.role),
+             {:ok, chat} <- Repo.delete(chat) do
+          Activity.record!(actor, :deleted_chat, detail: "chat #{id}")
+          {:ok, chat}
+        else
+          {:error, reason} -> {:error, reason}
+          _ -> {:error, :not_allowed}
+        end
+      end)
+
+    with {:ok, chat} <- result do
+      broadcast(inbox_topic(company.id), {:deleted, id})
+      broadcast(chat_topic(chat), :deleted)
+      # Whoever had it has room for another one.
+      Assignments.Router.notify(company.id)
+      {:ok, chat}
+    end
+  end
+
   ## Reading, for a customer
 
   @doc "Up to one page of the customer's own messages after a number."
@@ -330,7 +360,7 @@ defmodule Wicketdesk.Chats do
 
   defp holder(chat) do
     chat
-    |> Map.take([:version, :status, :agent])
+    |> Map.take([:version, :status, :agent, :inserted_at])
     |> Map.put(:contact?, chat.customer_contact != nil)
     |> Map.put(:rating, if(chat.status == :closed, do: rating(chat)))
   end

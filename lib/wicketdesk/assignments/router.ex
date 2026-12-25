@@ -76,6 +76,8 @@ defmodule Wicketdesk.Assignments.Router do
   def handle_info(_changed, state), do: look(state)
 
   defp look(%{company_id: company_id} = state) do
+    forget_requests()
+
     case Assignments.share_out(company_id, Presence.online_ids(company_id), not_before()) do
       {:ok, nil} -> {:noreply, wake_in(state, nil)}
       {:ok, deadline} -> {:noreply, wake_in(state, until(deadline))}
@@ -86,6 +88,16 @@ defmodule Wicketdesk.Assignments.Router do
     error in [DBConnection.ConnectionError, Postgrex.Error] ->
       Logger.warning("Sharing out chats will try again: #{Exception.message(error)}")
       {:noreply, wake_in(state, @retry)}
+  end
+
+  # One look answers every request that came before it. In a rush there may be
+  # hundreds of them waiting.
+  defp forget_requests do
+    receive do
+      {:"$gen_cast", :look} -> forget_requests()
+    after
+      0 -> :ok
+    end
   end
 
   # Nobody loses their chats because the server restarted.

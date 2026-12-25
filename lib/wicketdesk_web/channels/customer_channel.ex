@@ -135,6 +135,17 @@ defmodule WicketdeskWeb.CustomerChannel do
     {:noreply, watch_hours(socket, socket.assigns.company)}
   end
 
+  # Someone at the company deleted the chat. The next message starts a new one.
+  def handle_info(:deleted, socket) do
+    push(socket, "deleted", %{})
+    {:noreply, assign(socket, started?: false)}
+  end
+
+  def handle_info(:company_deleted, socket) do
+    push(socket, "gone", %{})
+    {:noreply, socket}
+  end
+
   def handle_info({:typing, {:staff, user}}, socket) do
     push(socket, "typing", %{name: User.first_name(user)})
     {:noreply, socket}
@@ -169,6 +180,8 @@ defmodule WicketdeskWeb.CustomerChannel do
 
   defp holder(%{version: version, status: status, agent: agent} = holder) do
     %{
+      # Tells the browser whether this is still the chat it knows.
+      started: holder.inserted_at,
       version: version,
       status: status,
       name: agent && User.first_name(agent),

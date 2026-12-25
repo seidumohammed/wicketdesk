@@ -23,4 +23,5 @@ services:
       - key: RELEASE_DISTRIBUTION
         value: none
       # Left out on purpose until it is tested on the live server:
-      # CLIENT_ADDRESS_HEADER. See README.md.
+      # CLIENT_ADDRESS_HEADER. See docs/go-live.md, also for these optional
+      # ones: BREVO_API_KEY, EMAIL_FROM and CONTACT_EMAIL.
