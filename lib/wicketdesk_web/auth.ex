@@ -34,12 +34,40 @@ defmodule WicketdeskWeb.Auth do
   # A fresh session ID stops an attacker from planting one before sign-in.
   defp forget_old_session(conn) do
     delete_csrf_token()
-    conn |> configure_session(renew: true) |> clear_session()
+    conn = conn |> configure_session(renew: true) |> clear_session()
+
+    # Makes the next token now. Left to the next page, two tabs loading at once
+    # would each make one, and the buttons in the first would be refused.
+    get_csrf_token()
+    conn
   end
 
   defp home_for(scope), do: if(Demo.demo?(scope.company), do: ~p"/demo", else: ~p"/inbox")
 
   ## For ordinary pages
+
+  @doc """
+  Refuses forms sent by other websites, and explains instead of "Forbidden".
+
+  People meet this check too: a page goes out of date when they sign out in
+  another tab, go back, or press "End demo" twice. Nothing is changed.
+  """
+  def refuse_forged_forms(conn, _opts) do
+    protect_from_forgery(conn, [])
+  rescue
+    Plug.CSRFProtection.InvalidCSRFTokenError ->
+      conn |> explain_old_page() |> redirect(to: ~p"/") |> halt()
+  end
+
+  # Already signed out, which is what they asked for.
+  defp explain_old_page(%{path_info: ["sign-out"]} = conn) do
+    if get_session(conn, :session_token), do: say_old_page(conn), else: conn
+  end
+
+  defp explain_old_page(conn), do: say_old_page(conn)
+
+  defp say_old_page(conn),
+    do: put_flash(conn, :error, "That page was out of date, so nothing was changed. Try again.")
 
   def fetch_current_scope(conn, _opts) do
     token = get_session(conn, :session_token)

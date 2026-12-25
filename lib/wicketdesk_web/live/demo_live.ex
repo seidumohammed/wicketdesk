@@ -72,6 +72,10 @@ defmodule WicketdeskWeb.DemoLive do
         <p role="status" class="quiet">{@note}</p>
       </header>
 
+      <div class="flashes" aria-live="polite">
+        <.flash kind={:error} flash={@flash} />
+      </div>
+
       <div class="demo-sides" role="group" aria-label="Side to show">
         <button
           :for={{side, name} <- [{"shop", "Shop"}, {"inbox", "Inbox"}]}
