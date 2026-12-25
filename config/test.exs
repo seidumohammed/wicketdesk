@@ -29,6 +29,9 @@ config :wicketdesk, WicketdeskWeb.Endpoint,
 # The ones about routers turn them on.
 config :wicketdesk, :start_routers, false
 
+# Notice a stopped server in one second instead of 30, for the test with two.
+config :wicketdesk, Wicketdesk.Presence, broadcast_period: 200, down_period: 1_000
+
 # Print only warnings and errors during test
 config :logger, level: :warning
 

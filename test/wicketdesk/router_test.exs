@@ -115,6 +115,58 @@ defmodule Wicketdesk.RouterTest do
     assert Router.whereis(ctx.owner.company_id) not in [nil, old]
   end
 
+  describe "someone goes offline" do
+    setup ctx do
+      Application.put_env(:wicketdesk, :handover_ms, 400)
+      started = Application.fetch_env!(:wicketdesk, :started_at)
+
+      on_exit(fn ->
+        Application.put_env(:wicketdesk, :handover_ms, 30_000)
+        Application.put_env(:wicketdesk, :started_at, started)
+      end)
+
+      Application.put_env(:wicketdesk, :started_at, DateTime.add(DateTime.utc_now(), -60))
+      page = open_page(ctx.owner)
+      chat = new_chat(ctx)
+      eventually(fn -> status(chat) == :assigned end)
+      %{page: page, chat: chat, colleague: staff_fixture(ctx.owner.company, :agent)}
+    end
+
+    defp holder(chat), do: Repo.get!(Chat, chat.id).agent_id
+    defp away?(user), do: Repo.reload!(user).away_deadline != nil
+
+    test "their chat goes to a colleague after the deadline", ctx do
+      open_page(ctx.colleague)
+      Process.exit(ctx.page, :kill)
+      eventually(fn -> away?(ctx.owner) end)
+      assert holder(ctx.chat) == ctx.owner.id
+      eventually(fn -> holder(ctx.chat) == ctx.colleague.id end)
+    end
+
+    test "nothing moves if they are back in time", ctx do
+      open_page(ctx.colleague)
+      Process.exit(ctx.page, :kill)
+      eventually(fn -> away?(ctx.owner) end)
+      open_page(ctx.owner)
+      eventually(fn -> not away?(ctx.owner) end)
+      Process.sleep(500)
+      assert holder(ctx.chat) == ctx.owner.id
+    end
+
+    test "a router that crashes during the countdown still finishes it", ctx do
+      open_page(ctx.colleague)
+      Process.exit(ctx.page, :kill)
+      eventually(fn -> away?(ctx.owner) end)
+
+      # Suspending first lets a query end. Killing it in the middle would also
+      # end the one connection that this test shares with the router.
+      router = Router.whereis(ctx.owner.company_id)
+      :sys.suspend(router)
+      Process.exit(router, :kill)
+      eventually(fn -> holder(ctx.chat) == ctx.colleague.id end)
+    end
+  end
+
   test "each company has one router, and it ends with the company", ctx do
     for _ <- 1..5, do: Router.notify(ctx.owner.company_id)
     pid = Router.whereis(ctx.owner.company_id)

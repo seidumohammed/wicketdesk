@@ -5,7 +5,8 @@ defmodule Wicketdesk.Assignments.Router do
   One of these runs for each company that has been active since the server
   started. It remembers nothing: each time something happens it reads the
   queue from the database. A crash therefore loses nothing, and it never
-  checks the database while nothing happens.
+  checks the database while nothing happens. Its one timer is for the next
+  saved deadline of someone who went offline.
 
   It only makes suggestions. `Wicketdesk.Assignments` checks every one again
   under a lock, so two routers for one company would still be safe.
@@ -60,29 +61,47 @@ defmodule Wicketdesk.Assignments.Router do
   def init(company_id) do
     Presence.subscribe(company_id)
     Companies.subscribe(company_id)
-    {:ok, company_id, {:continue, :look}}
+    {:ok, %{company_id: company_id, timer: nil}, {:continue, :look}}
   end
 
   @impl true
-  def handle_continue(:look, company_id), do: look(company_id)
+  def handle_continue(:look, state), do: look(state)
 
   @impl true
-  def handle_cast(:look, company_id), do: look(company_id)
+  def handle_cast(:look, state), do: look(state)
 
-  # Someone came or went, the limit changed, or it is time to try again.
+  # Someone came or went, a setting changed, a deadline has passed, or it is
+  # time to try again.
   @impl true
-  def handle_info(_changed, company_id), do: look(company_id)
+  def handle_info(_changed, state), do: look(state)
 
-  defp look(company_id) do
-    case Assignments.share_out(company_id, Presence.online_ids(company_id)) do
-      :ok -> {:noreply, company_id}
-      :gone -> {:stop, :normal, company_id}
+  defp look(%{company_id: company_id} = state) do
+    case Assignments.share_out(company_id, Presence.online_ids(company_id), not_before()) do
+      {:ok, nil} -> {:noreply, wake_in(state, nil)}
+      {:ok, deadline} -> {:noreply, wake_in(state, until(deadline))}
+      :gone -> {:stop, :normal, state}
     end
   rescue
     # A database that is asleep or restarting is not worth a crash.
     error in [DBConnection.ConnectionError, Postgrex.Error] ->
       Logger.warning("Sharing out chats will try again: #{Exception.message(error)}")
-      Process.send_after(self(), :try_again, @retry)
-      {:noreply, company_id}
+      {:noreply, wake_in(state, @retry)}
+  end
+
+  # Nobody loses their chats because the server restarted.
+  defp not_before do
+    :wicketdesk
+    |> Application.fetch_env!(:started_at)
+    |> DateTime.add(Assignments.grace(), :millisecond)
+  end
+
+  # A little late, so that the deadline has passed for certain.
+  defp until(deadline),
+    do: max(DateTime.diff(deadline, DateTime.utc_now(), :millisecond), 0) + 50
+
+  # Only one timer at a time. The next deadline is always read again.
+  defp wake_in(state, time) do
+    if state.timer, do: Process.cancel_timer(state.timer)
+    %{state | timer: time && Process.send_after(self(), :time_passed, time)}
   end
 end

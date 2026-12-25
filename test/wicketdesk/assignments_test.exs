@@ -93,7 +93,7 @@ defmodule Wicketdesk.AssignmentsTest do
     {:ok, _} = Assignments.take(scope(other), hd(chats))
 
     # The owner is not online, so gets nothing.
-    :ok = Assignments.share_out(ctx.owner.company_id, [ctx.agent.id, other.id])
+    {:ok, nil} = Assignments.share_out(ctx.owner.company_id, [ctx.agent.id, other.id])
 
     # The agent starts with fewer. Then they are level, and the agent has gone
     # longer without a new one only after the other's turn.
@@ -109,7 +109,7 @@ defmodule Wicketdesk.AssignmentsTest do
     stranger = owner_fixture()
 
     ids = [away.id, ctx.agent.id, stranger.id]
-    assert Assignments.share_out(ctx.owner.company_id, ids) == :ok
+    assert Assignments.share_out(ctx.owner.company_id, ids) == {:ok, nil}
     assert now(chat).status == :queued
 
     # The checks under the lock say the same, whatever the router suggests.
@@ -144,8 +144,76 @@ defmodule Wicketdesk.AssignmentsTest do
     now = DateTime.utc_now(:second)
     Repo.update_all(from(u in User, where: u.id == ^ctx.agent.id), set: [deactivated_at: now])
 
-    :ok = Assignments.share_out(ctx.owner.company_id, [ctx.owner.id])
+    {:ok, nil} = Assignments.share_out(ctx.owner.company_id, [ctx.owner.id])
     assert now(chat).agent_id == ctx.owner.id
+  end
+
+  describe "going offline" do
+    setup ctx do
+      %{chat: taken_chat_fixture(ctx.customer, scope(ctx.agent)), id: ctx.owner.company_id}
+    end
+
+    defp set_deadline(user, seconds) do
+      deadline = DateTime.add(DateTime.utc_now(), seconds)
+      Repo.update_all(from(u in User, where: u.id == ^user.id), set: [away_deadline: deadline])
+      deadline
+    end
+
+    defp deadline(user), do: Repo.get!(User, user.id).away_deadline
+
+    test "a deadline is saved once, and coming back removes it", ctx do
+      assert {:ok, deadline} = Assignments.share_out(ctx.id, [ctx.owner.id])
+      assert_in_delta DateTime.diff(deadline, DateTime.utc_now(), :millisecond), 30_000, 5_000
+      assert Assignments.share_out(ctx.id, [ctx.owner.id]) == {:ok, deadline}
+      assert Assignments.away_deadlines(ctx.staff) == %{ctx.agent.id => deadline}
+
+      assert Assignments.share_out(ctx.id, [ctx.agent.id]) == {:ok, nil}
+      assert deadline(ctx.agent) == nil
+      assert now(ctx.chat).version == ctx.chat.version
+    end
+
+    test "after the deadline a colleague has the chat, ahead of newer ones", ctx do
+      {:ok, _} = Companies.update_company(ctx.staff, %{"chat_limit" => "1"})
+      newer = new_chat(ctx)
+      set_deadline(ctx.agent, -1)
+
+      assert Assignments.share_out(ctx.id, [ctx.owner.id]) == {:ok, nil}
+      assert %{agent_id: agent_id, queued_at: place} = now(ctx.chat)
+      assert {agent_id, place} == {ctx.owner.id, ctx.chat.queued_at}
+      assert now(newer).status == :queued
+      assert {3, :handed_over, nil, nil} in history(ctx.chat)
+    end
+
+    test "with nobody free the customer waits", ctx do
+      set_deadline(ctx.agent, -1)
+      assert Assignments.share_out(ctx.id, []) == {:ok, nil}
+      assert now(ctx.chat).status == :queued
+      assert deadline(ctx.agent) == nil
+    end
+
+    test "someone who is back, or not late yet, keeps the chat", ctx do
+      assert Assignments.release_absent(ctx.chat) == {:error, :back}
+      set_deadline(ctx.agent, 5)
+      assert Assignments.release_absent(ctx.chat) == {:error, :back}
+      set_deadline(ctx.agent, -1)
+      assert {:ok, _} = Assignments.release_absent(ctx.chat)
+      assert Assignments.release_absent(ctx.chat) == {:error, :changed}
+    end
+
+    test "after a restart an old deadline is moved, not used", ctx do
+      set_deadline(ctx.agent, -60)
+      soon = DateTime.add(DateTime.utc_now(), 20)
+      assert Assignments.share_out(ctx.id, [ctx.owner.id], soon) == {:ok, soon}
+      assert now(ctx.chat).agent_id == ctx.agent.id
+    end
+
+    test "one company's router leaves the others alone", ctx do
+      other = owner_fixture()
+      late = set_deadline(ctx.agent, -1)
+      assert Assignments.share_out(other.company_id, [other.id]) == {:ok, nil}
+      assert deadline(ctx.agent) == late
+      assert now(ctx.chat).agent_id == ctx.agent.id
+    end
   end
 
   test "the database refuses a chat that is waiting and held at once", ctx do

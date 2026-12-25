@@ -24,6 +24,9 @@ config :wicketdesk, :limits,
   chat_message_address: {200, 60},
   new_chat: {20, 3600}
 
+# How long someone may be offline before their chats go to a colleague.
+config :wicketdesk, :handover_ms, 30_000
+
 config :wicketdesk, :registration_open, true
 
 # Configure the endpoint
@@ -49,7 +52,7 @@ config :esbuild,
   version: "0.25.4",
   wicketdesk: [
     args:
-      ~w(js/app.js js/chat.ts js/widget.ts --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=.),
+      ~w(js/app.js js/heartbeat.js js/chat.ts js/widget.ts --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=.),
     cd: Path.expand("../assets", __DIR__),
     env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
   ],

@@ -11,6 +11,7 @@ defmodule WicketdeskWeb.CustomerChannel do
   use WicketdeskWeb, :channel
 
   alias Wicketdesk.Accounts.User
+  alias Wicketdesk.Assignments.Router
   alias Wicketdesk.{Chats, Limits}
 
   @max_seq 2_147_483_647
@@ -22,7 +23,10 @@ defmodule WicketdeskWeb.CustomerChannel do
          {:ok, customer} <- Chats.identify_customer(key, token) do
       # Subscribe first, then read. The other way round could miss a message.
       Chats.subscribe(customer)
-      page = Map.put(page_after(customer, seq), :holder, holder(Chats.customer_holder(customer)))
+      holder = Chats.customer_holder(customer)
+      # After a restart this may be the first person back, with nobody to answer.
+      if holder && holder.status != :closed, do: Router.notify(customer.company_id)
+      page = Map.put(page_after(customer, seq), :holder, holder(holder))
       {:ok, page, assign(socket, customer: customer, started?: false)}
     else
       :error -> {:error, %{reason: "not_found"}}

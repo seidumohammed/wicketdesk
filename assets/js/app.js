@@ -20,7 +20,8 @@ const StayAtEnd = {
   },
 }
 
-// How long each customer in the queue has waited. The server sends when they
+// How long each customer in the queue has waited, and how long until the chats
+// of someone offline move on. The server sends the times when they
 // joined and what time it is, because this computer's clock may be wrong. This
 // sits on a part of the page that is always there, so that it compares the
 // clocks when the page opens and not when a customer appears.
@@ -38,6 +39,11 @@ const WaitingTimes = {
     clearInterval(this.timer)
   },
   show() {
+    for(const time of this.el.querySelectorAll("[data-until]")) {
+      const left = Date.parse(time.dataset.until) - Date.now() - this.ahead
+      const seconds = Math.max(Math.ceil(left / 1000), 0)
+      time.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
+    }
     for(const time of this.el.querySelectorAll("[data-since]")) {
       const waited = Date.now() + this.ahead - Date.parse(time.dataset.since)
       const seconds = Math.max(Math.floor(waited / 1000), 0)
@@ -98,9 +104,20 @@ const liveSocket = new LiveSocket("/live", Socket, {
   // Phoenix suggests 2500. A slow phone can need longer, and once a tab falls
   // back it stays on the slower method.
   longPollFallbackMs: 10000,
+  heartbeatIntervalMs: 10_000,
+  // Someone who works in another tab is still at their desk.
+  reconnectWhenHidden: true,
   params: {_csrf_token: csrfToken},
   hooks: {StayAtEnd, ReplyBox, WaitingTimes},
 })
+
+// Keeps a background tab connected, or its owner would lose their chats.
+const heartbeat = new Worker("/assets/js/heartbeat.js")
+heartbeat.onmessage = () => {
+  const socket = liveSocket.getSocket()
+  if(socket.ping(() => {}) || !document.hidden) return
+  if(socket.connectionState() === "closed") socket.disconnect(() => socket.connect())
+}
 
 // Show progress bar on live navigation and form submits
 topbar.config({barColors: {0: "#0b6b5d"}, shadowColor: "rgba(0, 0, 0, .3)"})

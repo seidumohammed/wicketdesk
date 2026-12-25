@@ -15,6 +15,8 @@ defmodule Wicketdesk.Accounts.User do
     field :deactivated_at, :utc_datetime
     field :accepting_chats, :boolean, default: true
     field :last_assigned_at, :utc_datetime_usec
+    # Set while someone with chats is offline. See `Wicketdesk.Assignments`.
+    field :away_deadline, :utc_datetime_usec
     belongs_to :company, Wicketdesk.Companies.Company
 
     timestamps(type: :utc_datetime)

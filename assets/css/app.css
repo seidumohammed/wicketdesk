@@ -734,6 +734,17 @@
     border-top: 1px solid var(--color-line);
   }
 
+  .composer[hidden] {
+    display: none;
+  }
+
+  .moves-on {
+    display: block;
+    color: var(--color-ink);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+  }
+
   .composer textarea {
     flex: 1;
     min-width: 0;

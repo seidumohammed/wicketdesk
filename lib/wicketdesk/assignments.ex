@@ -11,6 +11,11 @@ defmodule Wicketdesk.Assignments do
     * The limit is counted while the person is locked, so two chats arriving
       together cannot both take the last place.
     * Every move is written to the history in the same transaction.
+
+  When someone with chats goes offline, a deadline is saved for them. If they
+  are back in time it is removed and nothing moves. If not, their chats return
+  to the queue in their old places. The deadline is in the database, so a
+  crash or a restart does not lose it.
   """
 
   import Ecto.Query
@@ -95,15 +100,30 @@ defmodule Wicketdesk.Assignments do
 
   ## By the router
 
-  @doc """
-  Gives waiting chats to people who are online, until either runs out.
+  @doc "How long someone may be offline before their chats move, in milliseconds."
+  def grace, do: Application.fetch_env!(:wicketdesk, :handover_ms)
 
-  Returns `:gone` if the company no longer exists.
+  @doc """
+  Moves on the chats of people who left, then gives waiting chats to people
+  who are online, until either runs out.
+
+  No chat moves because of a deadline before `not_before`. Returns the next
+  deadline as `{:ok, time}`, or `{:ok, nil}` if there is none, or `:gone` if
+  the company no longer exists.
   """
-  def share_out(company_id, online_ids) do
+  def share_out(company_id, online_ids, not_before \\ nil) do
+    online = Enum.to_list(online_ids)
+
     if Repo.exists?(from c in Company, where: c.id == ^company_id) do
       release_departed(company_id)
-      share_next(company_id, Enum.to_list(online_ids))
+      update_deadlines(company_id, online, not_before)
+
+      # Someone who has no chats left needs no deadline any more.
+      if hand_over(company_id, online) != [],
+        do: update_deadlines(company_id, online, not_before)
+
+      share_next(company_id, online)
+      {:ok, next_deadline(company_id, online)}
     else
       :gone
     end
@@ -156,6 +176,93 @@ defmodule Wicketdesk.Assignments do
         order_by: [count(chat.id), asc_nulls_first: u.last_assigned_at, asc: u.id],
         limit: 1,
         select: u.id
+    )
+  end
+
+  ## Going offline
+
+  @doc "When the chats of each offline person move on, as `%{user_id => time}`."
+  def away_deadlines(%Scope{company: company}) do
+    Map.new(
+      Repo.all(
+        from u in User,
+          where: u.company_id == ^company.id and not is_nil(u.away_deadline),
+          select: {u.id, u.away_deadline}
+      )
+    )
+  end
+
+  # Looks at who is offline now, not at who just left. A departure that nobody
+  # noticed, such as one during a crash, is therefore found the next time.
+  defp update_deadlines(company_id, online, not_before) do
+    people = from u in User, as: :user, where: u.company_id == ^company_id
+    held = from c in Chat, where: c.agent_id == parent_as(:user).id and c.status == :assigned
+    deadline = DateTime.add(DateTime.utc_now(), grace(), :millisecond)
+
+    back = where(people, [u], not is_nil(u.away_deadline))
+    back = where(back, [u], u.id in ^online or not exists(held))
+    gone = where(people, [u], is_nil(u.away_deadline) and u.id not in ^online and exists(held))
+
+    changed = set_deadline(back, nil) + set_deadline(gone, deadline)
+
+    # Saved before the server started, when it could not see who came back.
+    restarted =
+      if not_before,
+        do: set_deadline(where(people, [u], u.away_deadline < ^not_before), not_before),
+        else: 0
+
+    if changed + restarted > 0, do: Companies.announce(company_id)
+  end
+
+  # One person at a time. Locking several at once, in no fixed order, could
+  # leave two routers waiting for each other.
+  defp set_deadline(people, deadline) do
+    Enum.sum_by(Repo.all(select(people, [u], u.id)), fn id ->
+      {count, _} =
+        Repo.update_all(where(people, [u], u.id == ^id), set: [away_deadline: deadline])
+
+      count
+    end)
+  end
+
+  defp hand_over(company_id, online) do
+    chats =
+      Repo.all(
+        from c in Chat,
+          join: u in User,
+          on: u.id == c.agent_id,
+          where: c.company_id == ^company_id and c.status == :assigned,
+          where: u.id not in ^online and u.away_deadline <= ^DateTime.utc_now(),
+          order_by: [c.queued_at, c.id]
+      )
+
+    for chat <- chats, do: release_absent(chat)
+  end
+
+  @doc """
+  Returns one chat to the queue if its holder's deadline has passed.
+
+  A second router with the same idea finds a new version and changes nothing.
+  """
+  def release_absent(%Chat{} = seen) do
+    move(seen.company_id, seen, fn chat ->
+      with :ok <- check(chat.status == :assigned, :changed),
+           {:ok, user} <- lock_user(chat.company_id, chat.agent_id),
+           # They may have come back while this was waiting for the lock.
+           :ok <- check(past?(user.away_deadline), :back) do
+        update(chat, :handed_over, nil, status: :queued, agent_id: nil)
+      end
+    end)
+  end
+
+  defp past?(nil), do: false
+  defp past?(deadline), do: DateTime.compare(deadline, DateTime.utc_now()) != :gt
+
+  defp next_deadline(company_id, online) do
+    Repo.one(
+      from u in User,
+        where: u.company_id == ^company_id and u.id not in ^online,
+        select: min(u.away_deadline)
     )
   end
 

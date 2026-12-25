@@ -2,7 +2,7 @@
 
 A live support desk, built with Elixir and Phoenix. A company adds a chat box to its website and answers customers from a shared inbox.
 
-**Status:** stages 1 to 4 of 8 are built. Any company can sign up, chat with customers on a chat page or in a chat box on its own website, and share the chats out among its staff. [PLAN.md](PLAN.md) lists every stage and the rules each one follows.
+**Status:** stages 1 to 5 of 8 are built. Any company can sign up, chat with customers on a chat page or in a chat box on its own website, and share the chats out among its staff. [PLAN.md](PLAN.md) lists every stage and the rules each one follows.
 
 **Built with:** Elixir 1.20, Phoenix 1.8, LiveView 1.2, PostgreSQL 16, TypeScript, Tailwind CSS 4.
 
@@ -34,6 +34,15 @@ A live support desk, built with Elixir and Phoenix. A company adds a chat box to
 - Each person can stop new chats, and the company sets how many one person may have
 - Customers see who they are chatting with, or that they are waiting
 - A closed chat opens again when the customer writes
+
+**When someone disappears**
+
+- Their chats are kept for 30 seconds, with the time left shown to colleagues
+- If they come back in time, nothing moves
+- If not, each chat goes back to its old place in the queue and on to a free colleague, once
+- A crash or a restart in the middle does not lose the deadline. After a restart, everyone gets a new 30 seconds
+- A browser tab in the background still counts as online
+- Unsent text is still there when the person comes back, even if a colleague has the chat
 
 **Companies and staff**
 
@@ -134,6 +143,8 @@ This checks formatting, compiles with warnings as errors, checks the TypeScript 
 
 The two `*_race_test.exs` files use separate real database connections. Ordinary tests share one connection, which would hide a race.
 
+`two_servers_test.exs` starts separate servers on one database, `wicketdesk_test_servers`, and stops them without warning. It checks that each chat moves once, and that a restart gives people time to come back.
+
 `unreliable_line_test.exs` runs the real customer code in two tabs while connections are cut at random. It then checks that each message was saved once and that both tabs show the same 140 messages in order.
 
 ## Putting it online
@@ -153,7 +164,7 @@ The GitHub checks build and start this version on Linux with the same scripts.
 
 ## Known limits
 
-- If someone goes offline, their chats stay with them until a colleague takes them. Handing over by itself is stage 5.
+- A closed page is noticed at once. A lost connection can take up to 35 seconds to notice, and the 30 seconds start after that.
 - Limits are for one server and start again when it restarts. On the live site all visitors share them until `CLIENT_ADDRESS_HEADER` is set.
 - The chat box needs a browser from 2023 or later.
 - Customers need a browser that allows WebSockets.

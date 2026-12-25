@@ -1,6 +1,6 @@
 # Wicketdesk: live support chat
 
-Status: stages 1 to 4 of 8 are built. The other stages are planned. How to run it is in the [README](README.md).
+Status: stages 1 to 5 of 8 are built. The other stages are planned. How to run it is in the [README](README.md).
 
 Wicketdesk lets a company add a chat box to its website and answer customers from a shared inbox. A chat goes to one available agent. If that agent disconnects, the chat is passed on once, with every message still there.
 
@@ -48,7 +48,7 @@ An agent's internet drops while a customer is typing. The system must decide whe
 
 ### Rules for handover
 
-9. When an agent's last connection ends, a 30 second deadline is saved in the database. If they return in time, nothing moves.
+9. When an agent's last connection ends, a 30 second deadline is saved in the database. If they return in time, nothing moves. A closed page is noticed at once, a lost connection within 35 seconds.
 10. After the deadline, the chat returns to the queue in its original place, ahead of newer chats. The move works only if the version number has not changed, so it cannot happen twice.
 11. If nobody is free, the customer is told they are waiting. The chat is never given to an agent who is offline or full.
 12. After a server restart, everyone looks offline for a moment. Agents get a fresh 30 seconds to reconnect before anything moves.

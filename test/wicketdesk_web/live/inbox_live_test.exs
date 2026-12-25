@@ -192,7 +192,7 @@ defmodule WicketdeskWeb.InboxLiveTest do
     view |> element("button", "Close chat") |> render_click()
     assert has_element?(view, "#chat-holder", "Closed")
     assert has_element?(view, "#mine-title", "1/4")
-    refute has_element?(view, form_id(waiting))
+    assert has_element?(view, "#{form_id(waiting)}[hidden]")
   end
 
   test "losing a chat while typing keeps the text and sends nothing", ctx do
@@ -208,6 +208,31 @@ defmodule WicketdeskWeb.InboxLiveTest do
     assert reply(view, ctx.chat, "Almost done") =~ "Your text is still here."
     assert has_element?(view, "textarea", "Almost done")
     assert view |> render() |> count("from-staff") == 0
+  end
+
+  test "text that never reached the server comes back after a lost chat", ctx do
+    {:ok, _} = Assignments.take(scope(ctx.owner), ctx.chat)
+    {:ok, view, _html} = live(ctx.conn, ~p"/inbox/#{ctx.chat}")
+    assert has_element?(view, "#{form_id(ctx.chat)}[hidden]")
+
+    # What the browser does by itself when it is connected again.
+    saved = %{client_id: Ecto.UUID.generate(), body: "Almost done"}
+    render_hook(view, "recover_draft", %{reply: saved})
+    assert has_element?(view, "textarea", "Almost done")
+    refute has_element?(view, "#{form_id(ctx.chat)}[hidden]")
+    refute has_element?(view, "button", "Send")
+  end
+
+  test "a colleague who disconnected is shown with the time left", ctx do
+    {:ok, view, _html} = live(sign_in(build_conn(), ctx.owner), ~p"/inbox/#{ctx.chat}")
+    assert has_element?(view, "#chat-holder", "Ari is offline")
+    refute has_element?(view, ".moves-on")
+
+    {:ok, _} = Assignments.share_out(ctx.owner.company_id, [ctx.owner.id])
+    assert has_element?(view, ".moves-on", "Moves on in")
+
+    {:ok, _} = Assignments.share_out(ctx.owner.company_id, [ctx.owner.id, ctx.agent.id])
+    refute has_element?(view, ".moves-on")
   end
 
   test "old news about a chat does not undo newer news", ctx do

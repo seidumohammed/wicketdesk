@@ -13,7 +13,9 @@ defmodule WicketdeskWeb.Endpoint do
   ]
 
   socket "/live", Phoenix.LiveView.Socket,
-    websocket: [connect_info: [session: @session_options]],
+    # Pages report every 10 seconds, so three missed reports mean that someone
+    # has gone. Their chats start to count down from then.
+    websocket: [connect_info: [session: @session_options], timeout: 35_000],
     longpoll: [connect_info: [session: @session_options]]
 
   # A message has at most 2,000 characters, so anything much larger is refused.

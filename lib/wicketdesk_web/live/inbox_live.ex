@@ -36,6 +36,7 @@ defmodule WicketdeskWeb.InboxLive do
      |> assign(first_seq: 1, last_seq: 0, news: nil, now: DateTime.utc_now())
      |> assign(settings: Assignments.settings(scope))
      |> assign(online: Presence.online_ids(scope.company.id))
+     |> assign(away: Assignments.away_deadlines(scope))
      |> stream_configure(:messages, dom_id: &"message-#{&1.id}")
      |> stream(:messages, [])
      |> assign_chats(Chats.list_chats(scope))}
@@ -98,7 +99,13 @@ defmodule WicketdeskWeb.InboxLive do
   def handle_info({:holder, _holder}, socket), do: {:noreply, socket}
 
   def handle_info(:company_changed, socket) do
-    {:noreply, assign(socket, settings: Assignments.settings(socket.assigns.current_scope))}
+    scope = socket.assigns.current_scope
+
+    {:noreply,
+     assign(socket,
+       settings: Assignments.settings(scope),
+       away: Assignments.away_deadlines(scope)
+     )}
   end
 
   def handle_info(%{event: "presence_diff"}, socket) do
@@ -339,14 +346,13 @@ defmodule WicketdeskWeb.InboxLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} active={:inbox} full>
-      <div class={["inbox", @chat && "inbox-open"]}>
-        <section
-          id="rail"
-          class="rail"
-          phx-hook="WaitingTimes"
-          data-now={DateTime.to_iso8601(@now)}
-          aria-labelledby="queue-title"
-        >
+      <div
+        id="inbox"
+        class={["inbox", @chat && "inbox-open"]}
+        phx-hook="WaitingTimes"
+        data-now={DateTime.to_iso8601(@now)}
+      >
+        <section id="rail" class="rail" aria-labelledby="queue-title">
           <h2 id="queue-title">Queue</h2>
           <p :if={@queue == []} class="quiet">Nobody is waiting for someone to answer.</p>
           <ol
@@ -391,7 +397,10 @@ defmodule WicketdeskWeb.InboxLive do
           <%= if @team != [] do %>
             <h2 id="team-title">With colleagues</h2>
             <.chat_links title="team-title" chats={@team} open={@chat} scope={@current_scope}>
-              <:note :let={chat}>{holder_text(chat, @online)}</:note>
+              <:note :let={chat}>
+                {holder_text(chat, @online)}
+                <.moves_on chat={chat} online={@online} away={@away} />
+              </:note>
             </.chat_links>
           <% end %>
 
@@ -420,6 +429,7 @@ defmodule WicketdeskWeb.InboxLive do
                   do: "You have this chat",
                   else: holder_text(@chat, @online)}
               </p>
+              <.moves_on chat={@chat} online={@online} away={@away} />
             </div>
             <.button :if={mine?(@chat, @current_scope)} phx-click="close">Close chat</.button>
             <.button
@@ -462,7 +472,6 @@ defmodule WicketdeskWeb.InboxLive do
           </div>
           <p class="typing" aria-live="polite">{@typing}</p>
           <.reply_form
-            :if={mine?(@chat, @current_scope) or @drafts[@chat.id]["body"] != ""}
             chat={@chat}
             draft={@drafts[@chat.id]}
             staff={@current_scope.user}
@@ -533,11 +542,14 @@ defmodule WicketdeskWeb.InboxLive do
   attr :mine?, :boolean, required: true
 
   # Someone who loses a chat while typing keeps the box, without the button.
+  # With nothing typed it is hidden, not left out. After a lost connection the
+  # browser can then still hand back text that never reached the server.
   defp reply_form(assigns) do
     ~H"""
     <form
       id={"reply-form-#{@chat.id}"}
       class="composer"
+      hidden={not @mine? and @draft["body"] in [nil, ""]}
       phx-change="draft"
       phx-submit="send"
       phx-auto-recover="recover_draft"
@@ -558,6 +570,24 @@ defmodule WicketdeskWeb.InboxLive do
       >{Phoenix.HTML.Form.normalize_value("textarea", @draft["body"])}</textarea>
       <.button :if={@mine?} variant="primary">Send</.button>
     </form>
+    """
+  end
+
+  attr :chat, :map, required: true
+  attr :online, :any, required: true
+  attr :away, :map, required: true
+
+  # Counts down on screen. It is hidden from screen readers, which would read
+  # out every second. The text beside it says that the person is offline.
+  defp moves_on(assigns) do
+    ~H"""
+    <span
+      :if={@chat.agent_id && @away[@chat.agent_id] && not MapSet.member?(@online, @chat.agent_id)}
+      class="moves-on"
+      aria-hidden="true"
+    >
+      Moves on in <span data-until={DateTime.to_iso8601(@away[@chat.agent_id])}>0:30</span>
+    </span>
     """
   end
 

@@ -7,6 +7,9 @@ defmodule Wicketdesk.Application do
 
   @impl true
   def start(_type, _args) do
+    # After a start everyone looks offline. This gives them time to come back.
+    Application.put_env(:wicketdesk, :started_at, DateTime.utc_now())
+
     children =
       [
         Wicketdesk.Repo,

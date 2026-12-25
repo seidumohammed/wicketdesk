@@ -11,7 +11,7 @@ defmodule Wicketdesk.Chats.Event do
     field :company_id, :id
     field :chat_id, :id
     field :version, :integer
-    field :kind, Ecto.Enum, values: [:queued, :assigned, :taken, :released, :closed]
+    field :kind, Ecto.Enum, values: [:queued, :assigned, :taken, :released, :handed_over, :closed]
     field :agent_id, :id
     field :by_id, :id
 
