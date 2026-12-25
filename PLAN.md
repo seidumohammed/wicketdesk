@@ -1,6 +1,6 @@
 # Wicketdesk: live support chat
 
-Status: stages 1 to 5 of 8 are built. The other stages are planned. How to run it is in the [README](README.md).
+Status: stages 1 to 6 of 8 are built. The other stages are planned. How to run it is in the [README](README.md).
 
 Wicketdesk lets a company add a chat box to its website and answer customers from a shared inbox. A chat goes to one available agent. If that agent disconnects, the chat is passed on once, with every message still there.
 

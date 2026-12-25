@@ -2,7 +2,7 @@ defmodule WicketdeskWeb.CompanyLive do
   use WicketdeskWeb, :live_view
 
   alias Wicketdesk.Accounts.Roles
-  alias Wicketdesk.{Companies, TimeZones}
+  alias Wicketdesk.{Companies, OpeningHours, TimeZones}
   alias Wicketdesk.Companies.Company
 
   @impl true
@@ -12,7 +12,8 @@ defmodule WicketdeskWeb.CompanyLive do
     {:ok,
      socket
      |> assign(page_title: "Company", company: company, time_zones: TimeZones.all())
-     |> assign(form: to_form(Company.changeset(company, %{})), website: website_form())}
+     |> assign(form: to_form(Company.changeset(company, %{})), website: website_form())
+     |> show_hours(company)}
   end
 
   @impl true
@@ -40,6 +41,30 @@ defmodule WicketdeskWeb.CompanyLive do
     end
   end
 
+  def handle_event("change_hours", %{"hours" => attrs}, socket) do
+    # The days are not on the page until the first box is ticked, so what is
+    # missing keeps its value.
+    {:noreply, assign(socket, hours: Map.merge(socket.assigns.hours, attrs), hours_errors: [])}
+  end
+
+  def handle_event("save_hours", %{"hours" => attrs}, socket) do
+    case Companies.update_hours(socket.assigns.current_scope, attrs) do
+      {:ok, company} ->
+        {:noreply,
+         socket
+         |> assign(company: company)
+         |> show_hours(company)
+         |> put_flash(:info, "Opening hours saved.")}
+
+      {:error, %Ecto.Changeset{errors: errors}} ->
+        hours = Map.merge(socket.assigns.hours, attrs)
+        {:noreply, assign(socket, hours: hours, hours_errors: Enum.map(errors, &hours_error/1))}
+
+      {:error, :not_allowed} ->
+        {:noreply, put_flash(socket, :error, "You can no longer change these details.")}
+    end
+  end
+
   def handle_event("add_website", %{"website" => %{"address" => address}}, socket) do
     case Companies.add_website(socket.assigns.current_scope, address) do
       {:ok, company} ->
@@ -59,6 +84,30 @@ defmodule WicketdeskWeb.CompanyLive do
       {:error, _} -> {:noreply, put_flash(socket, :error, "Only owners can change this list.")}
     end
   end
+
+  # The form keeps what was typed, so a mistake can be corrected.
+  defp show_hours(socket, company) do
+    hours = company.hours || OpeningHours.usual()
+
+    days =
+      Map.new(OpeningHours.days(), fn day ->
+        [from, to] = hours[to_string(day)] || ["09:00", "17:00"]
+        open = to_string(is_map_key(hours, to_string(day)))
+        {to_string(day), %{"open" => open, "from" => from, "to" => to}}
+      end)
+
+    assign(socket,
+      hours_errors: [],
+      hours: %{
+        "limited" => to_string(company.hours != nil),
+        "closed_message" => company.closed_message,
+        "days" => days
+      }
+    )
+  end
+
+  defp hours_error({:hours, {message, _}}), do: "#{message}."
+  defp hours_error({_field, error}), do: "The message #{translate_error(error)}."
 
   defp website_form(address \\ "", error \\ nil) do
     errors = if error, do: [address: {error, []}], else: []
@@ -131,29 +180,108 @@ defmodule WicketdeskWeb.CompanyLive do
           </div>
         </section>
 
-        <section class="panel" aria-labelledby="details-title">
-          <h2 id="details-title">Details</h2>
-          <.form for={@form} id="company-form" phx-change="check" phx-submit="save" class="stack">
-            <.input field={@form[:name]} label="Company name" required />
-            <.input
-              field={@form[:time_zone]}
-              type="select"
-              label="Time zone"
-              hint="Opening hours and reports will use it."
-              options={@time_zones}
-            />
-            <.input
-              field={@form[:chat_limit]}
-              type="select"
-              label="Chats for each person"
-              hint="New customers wait in the queue when everyone has this many."
-              options={Enum.to_list(Company.chat_limits())}
-            />
-            <.button variant="primary" phx-disable-with="Saving">Save</.button>
-          </.form>
-        </section>
+        <div class="grid gap-6">
+          <section class="panel" aria-labelledby="details-title">
+            <h2 id="details-title">Details</h2>
+            <.form for={@form} id="company-form" phx-change="check" phx-submit="save" class="stack">
+              <.input field={@form[:name]} label="Company name" required />
+              <.input
+                field={@form[:time_zone]}
+                type="select"
+                label="Time zone"
+                hint="Opening hours and reports will use it."
+                options={@time_zones}
+              />
+              <.input
+                field={@form[:chat_limit]}
+                type="select"
+                label="Chats for each person"
+                hint="New customers wait in the queue when everyone has this many."
+                options={Enum.to_list(Company.chat_limits())}
+              />
+              <.button variant="primary" phx-disable-with="Saving">Save</.button>
+            </.form>
+          </section>
+
+          <section class="panel" aria-labelledby="hours-title">
+            <h2 id="hours-title">Opening hours</h2>
+            <form id="hours-form" phx-change="change_hours" phx-submit="save_hours" class="stack">
+              <label class="check">
+                <input type="hidden" name="hours[limited]" value="false" />
+                <input
+                  type="checkbox"
+                  name="hours[limited]"
+                  value="true"
+                  checked={@hours["limited"] == "true"}
+                /> We are not always open
+              </label>
+              <div :if={@hours["limited"] == "true"} class="stack">
+                <div :for={day <- OpeningHours.days()} class="day">
+                  <.day
+                    name={OpeningHours.day_name(day)}
+                    number={day}
+                    day={@hours["days"][to_string(day)]}
+                  />
+                </div>
+                <p class="quiet text-sm">
+                  Times are in {@company.time_zone}. Closing at midnight means the end of the day.
+                </p>
+                <.input
+                  id="closed-message"
+                  name="hours[closed_message]"
+                  type="textarea"
+                  label="Message while you are closed (optional)"
+                  hint="Customers also see when you open again."
+                  value={@hours["closed_message"]}
+                  rows="3"
+                  maxlength="300"
+                  phx-debounce="300"
+                />
+              </div>
+              <div :if={@hours_errors != []} role="alert">
+                <.error :for={message <- @hours_errors}>{message}</.error>
+              </div>
+              <p class="quiet text-sm">
+                While you are closed, customers can leave a message. It waits in the queue.
+              </p>
+              <.button variant="primary" phx-disable-with="Saving">Save hours</.button>
+            </form>
+          </section>
+
+          <section class="panel" aria-labelledby="saved-title">
+            <h2 id="saved-title">Saved replies</h2>
+            <p>Answers your team can reuse.</p>
+            <.button navigate={~p"/company/replies"} class="button mt-3">Open saved replies</.button>
+          </section>
+        </div>
       </div>
     </Layouts.app>
+    """
+  end
+
+  attr :name, :string, required: true
+  attr :number, :integer, required: true
+  attr :day, :map, default: nil
+
+  defp day(assigns) do
+    assigns = assign(assigns, day: assigns.day || %{}, field: "hours[days][#{assigns.number}]")
+
+    ~H"""
+    <label class="check">
+      <input type="checkbox" name={"#{@field}[open]"} value="true" checked={@day["open"] == "true"} />
+      {@name}
+    </label>
+    <span class="times">
+      <input
+        :for={{key, label} <- [{"from", "opens"}, {"to", "closes"}]}
+        type={if @day["open"] == "true", do: "time", else: "hidden"}
+        name={"#{@field}[#{key}]"}
+        value={@day[key]}
+        class="field"
+        aria-label={"#{@name} #{label}"}
+      />
+      <span :if={@day["open"] != "true"} class="quiet">Closed</span>
+    </span>
     """
   end
 end

@@ -22,5 +22,7 @@ defmodule Wicketdesk.Accounts.Roles do
 
   def can_edit_company?(role), do: role in [:owner, :manager]
 
+  def can_edit_saved_replies?(role), do: role in [:owner, :manager]
+
   def can_edit_websites?(role), do: role == :owner
 end

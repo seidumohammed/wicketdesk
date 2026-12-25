@@ -39,7 +39,7 @@ export function openChatStorage(key: string) {
         const name = storage!.key(i)!
         if (name.startsWith(prefix)) saved.push(JSON.parse(storage!.getItem(name)!))
       }
-      return saved.sort((a, b) => a.at - b.at).map(({id, body, name}) => ({id, body, name}))
+      return saved.sort((a, b) => a.at - b.at).map(({id, body, name, contact}) => ({id, body, name, contact}))
     },
     save(message) {
       try {

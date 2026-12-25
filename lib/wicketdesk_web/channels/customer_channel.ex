@@ -12,7 +12,7 @@ defmodule WicketdeskWeb.CustomerChannel do
 
   alias Wicketdesk.Accounts.User
   alias Wicketdesk.Assignments.Router
-  alias Wicketdesk.{Chats, Limits}
+  alias Wicketdesk.{Chats, Companies, Limits, OpeningHours}
 
   @max_seq 2_147_483_647
 
@@ -26,8 +26,20 @@ defmodule WicketdeskWeb.CustomerChannel do
       holder = Chats.customer_holder(customer)
       # After a restart this may be the first person back, with nobody to answer.
       if holder && holder.status != :closed, do: Router.notify(customer.company_id)
-      page = Map.put(page_after(customer, seq), :holder, holder(holder))
-      {:ok, page, assign(socket, customer: customer, started?: false)}
+      Companies.subscribe_hours(customer.company_id)
+
+      socket =
+        socket
+        |> assign(customer: customer, started?: false, hours_timer: nil)
+        |> watch_hours(Chats.get_company_by_chat_key(key))
+
+      page =
+        Map.merge(page_after(customer, seq), %{
+          holder: holder(holder),
+          opening: opening(socket.assigns.company)
+        })
+
+      {:ok, page, socket}
     else
       :error -> {:error, %{reason: "not_found"}}
       {:error, {:too_many, seconds}} -> {:error, too_many(seconds)}
@@ -45,7 +57,12 @@ defmodule WicketdeskWeb.CustomerChannel do
   end
 
   defp handle("send", %{"id" => id, "body" => body} = params, socket) do
-    attrs = %{client_id: id, body: body, customer_name: params["name"]}
+    attrs = %{
+      client_id: id,
+      body: body,
+      customer_name: params["name"],
+      customer_contact: params["contact"]
+    }
 
     with :ok <- Limits.hit(:chat_message, who(socket)),
          :ok <- Limits.hit(:chat_message_address, socket.assigns.address),
@@ -98,6 +115,16 @@ defmodule WicketdeskWeb.CustomerChannel do
     {:noreply, socket}
   end
 
+  def handle_info({:hours, company}, socket) do
+    push(socket, "opening", opening(company))
+    {:noreply, watch_hours(socket, company)}
+  end
+
+  def handle_info(:hours_passed, socket) do
+    push(socket, "opening", opening(socket.assigns.company))
+    {:noreply, watch_hours(socket, socket.assigns.company)}
+  end
+
   def handle_info({:typing, {:staff, user}}, socket) do
     push(socket, "typing", %{name: User.first_name(user)})
     {:noreply, socket}
@@ -110,10 +137,34 @@ defmodule WicketdeskWeb.CustomerChannel do
     %{messages: Enum.map(messages, &to_json/1), more: length(messages) == Chats.page_size()}
   end
 
+  # The company is kept here, so the clock alone never asks the database.
+  defp watch_hours(socket, company) do
+    if socket.assigns.hours_timer, do: Process.cancel_timer(socket.assigns.hours_timer)
+
+    timer =
+      if change = OpeningHours.next_change(company) do
+        wait = max(DateTime.diff(change, DateTime.utc_now(), :millisecond), 0) + 50
+        Process.send_after(self(), :hours_passed, wait)
+      end
+
+    assign(socket, company: company, hours_timer: timer)
+  end
+
+  defp opening(company) do
+    opens_at = OpeningHours.next_opening(company)
+    %{open: is_nil(opens_at), opens_at: opens_at, message: opens_at && company.closed_message}
+  end
+
   defp holder(nil), do: nil
 
-  defp holder(%{version: version, status: status, agent: agent}),
-    do: %{version: version, status: status, name: agent && User.first_name(agent)}
+  defp holder(%{version: version, status: status, agent: agent, contact?: contact?}) do
+    %{
+      version: version,
+      status: status,
+      name: agent && User.first_name(agent),
+      contact: contact?
+    }
+  end
 
   # Only what a customer may see: a first name, never an email or a staff ID.
   defp to_json(message) do

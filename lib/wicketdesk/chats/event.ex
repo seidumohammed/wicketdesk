@@ -11,9 +11,12 @@ defmodule Wicketdesk.Chats.Event do
     field :company_id, :id
     field :chat_id, :id
     field :version, :integer
-    field :kind, Ecto.Enum, values: [:queued, :assigned, :taken, :released, :handed_over, :closed]
-    field :agent_id, :id
-    field :by_id, :id
+
+    field :kind, Ecto.Enum,
+      values: [:queued, :assigned, :taken, :passed, :released, :handed_over, :closed]
+
+    belongs_to :agent, Wicketdesk.Accounts.User
+    belongs_to :by, Wicketdesk.Accounts.User
 
     timestamps(type: :utc_datetime_usec, updated_at: false)
   end

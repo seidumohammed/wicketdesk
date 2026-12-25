@@ -20,6 +20,7 @@ defmodule WicketdeskWeb.Layouts do
       <.brand href={~p"/inbox"} />
       <nav aria-label="Main">
         <.link navigate={~p"/inbox"} aria-current={@active == :inbox && "page"}>Inbox</.link>
+        <.link navigate={~p"/search"} aria-current={@active == :search && "page"}>Search</.link>
         <.link navigate={~p"/team"} aria-current={@active == :team && "page"}>Team</.link>
         <.link
           :if={Roles.can_edit_company?(@current_scope.user.role)}

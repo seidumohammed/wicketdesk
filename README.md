@@ -2,7 +2,7 @@
 
 A live support desk, built with Elixir and Phoenix. A company adds a chat box to its website and answers customers from a shared inbox.
 
-**Status:** stages 1 to 5 of 8 are built. Any company can sign up, chat with customers on a chat page or in a chat box on its own website, and share the chats out among its staff. [PLAN.md](PLAN.md) lists every stage and the rules each one follows.
+**Status:** stages 1 to 6 of 8 are built. Any company can sign up, chat with customers on a chat page or in a chat box on its own website, and share the chats out among its staff. Staff have private notes, saved replies, tags, search and opening hours. [PLAN.md](PLAN.md) lists every stage and the rules each one follows.
 
 **Built with:** Elixir 1.20, Phoenix 1.8, LiveView 1.2, PostgreSQL 16, TypeScript, Tailwind CSS 4.
 
@@ -43,6 +43,17 @@ A live support desk, built with Elixir and Phoenix. A company adds a chat box to
 - A crash or a restart in the middle does not lose the deadline. After a restart, everyone gets a new 30 seconds
 - A browser tab in the background still counts as online
 - Unsent text is still there when the person comes back, even if a colleague has the chat
+
+**Daily tools**
+
+- Private notes between the messages, which customers never receive
+- Saved replies that fill in the customer's name and can be changed before sending
+- Pass a chat to a colleague who is online and has room, with a note for them
+- Up to 8 tags on a chat, with suggestions from tags already in use
+- Search by words in messages and notes, by name, contact or tag
+- The history of each chat: who had it, when, and why it moved
+- Opening hours in the company's own time zone. While closed, customers see when it opens and can leave a message with an email or phone number
+- Chats that come in while closed wait in the queue and are given out at the next opening
 
 **Companies and staff**
 
@@ -110,6 +121,22 @@ A live support desk, built with Elixir and Phoenix. A company adds a chat box to
 | The database refuses a chat that is both waiting and held | The rule holds even if the code is wrong |
 | A chat keeps its first place if it goes back to the queue | Nobody waits twice |
 
+### Daily tools
+
+| Decision | Reason |
+|---|---|
+| Private notes have their own table | The query for a customer's messages cannot return a note by mistake |
+| Notes are announced only on the staff topic | The customer's connection never receives one, not even hidden |
+| Replies and notes have separate boxes and drafts | Changing from one to the other cannot turn a note into a reply |
+| Passing a chat on saves the note and the move together | A colleague never gets a chat without its note, or a note without its chat |
+| There is no "back to the queue" button | The queue would give the chat straight back to whoever has room |
+| Search uses PostgreSQL | It needs no second system, and the words are updated with each message |
+| Search keeps words as written, without grammar rules | It works in any language. The start of a word is enough |
+| Found words are marked in pieces of plain text, never as HTML | A message cannot add code to the page |
+| Opening hours are stored as local times | Nine o'clock stays nine o'clock when the clocks change |
+| The page sets one timer for the next opening or closing | Nothing checks the time again and again |
+| Staff can still take chats while closed | Someone who works late is not stopped |
+
 ## Run it on Windows
 
 You need Erlang 29, Elixir 1.20, PostgreSQL 16 and Node 22. Node is used for checking types and for one test. The settings expect PostgreSQL at `127.0.0.1:5441` with a role named `wicketdesk` that may create databases. The password in `config/dev.exs` is for local use only.
@@ -170,6 +197,9 @@ The GitHub checks build and start this version on Linux with the same scripts.
 - Customers need a browser that allows WebSockets.
 - A customer who clears their browser data starts a new chat.
 - The inbox shows up to 100 chats, the queue first.
+- Search shows the newest 50 chats that match.
+- Opening hours have one opening and one closing time a day, and no list of holidays.
+- A message left while closed is answered in the chat. The project sends no email, so staff use the customer's email or phone themselves.
 - A company cannot delete or download its data on its own yet.
 - There is no "forgot password" page, because no email is sent.
 - Creating a company reveals whether an email address already has an account.

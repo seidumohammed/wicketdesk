@@ -24,6 +24,14 @@ export interface Holder {
   version: number
   status: "queued" | "assigned" | "closed"
   name: string | null
+  // Whether the company knows how to reach the customer elsewhere.
+  contact: boolean
+}
+
+export interface Opening {
+  open: boolean
+  opens_at: string | null
+  message: string | null
 }
 
 interface Refusal {
@@ -54,6 +62,7 @@ export class ChatClient {
   waiting = false
   typingName: string | null = null
   holder: Holder | null = null
+  opening: Opening | null = null
 
   private readonly channel: Channel
   private readonly options: Options
@@ -84,6 +93,10 @@ export class ChatClient {
       this.setHolder(holder)
       this.options.onChange()
     })
+    this.channel.on("opening", (opening: Opening) => {
+      this.opening = opening
+      this.options.onChange()
+    })
     this.channel.onError(() => this.disconnected())
     this.channel.onClose(() => this.disconnected())
   }
@@ -93,10 +106,11 @@ export class ChatClient {
     // Phoenix calls this again after every successful rejoin.
     this.channel
       .join(this.options.timeoutMs)
-      .receive("ok", (page: Page & {holder: Holder | null}) => {
+      .receive("ok", (page: Page & {holder: Holder | null; opening: Opening}) => {
         this.forgetConnection()
         this.connected = true
         this.setHolder(page.holder)
+        this.opening = page.opening
         this.receive(page.messages)
         if (page.more) this.catchUp()
         this.sendNext()
@@ -173,9 +187,9 @@ export class ChatClient {
       this.options.onChange()
       this.sendNext()
     }
-    const {id, body, name} = next
+    const {id, body, name, contact} = next
     this.channel
-      .push("send", {id, body, name}, this.options.timeoutMs)
+      .push("send", {id, body, name, contact}, this.options.timeoutMs)
       .receive("ok", ({message}: {message: Message}) => {
         this.options.outbox.remove(id)
         this.conversation.mark(id, "saved")

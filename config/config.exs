@@ -84,7 +84,7 @@ config :logger, :default_formatter,
 config :elixir, :time_zone_database, Tz.TimeZoneDatabase
 
 # Hide these form fields and link parameters in the logs.
-config :phoenix, :filter_parameters, ["password", "token", "body"]
+config :phoenix, :filter_parameters, ["password", "token", "body", "note", "contact", "q"]
 
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason

@@ -49,7 +49,7 @@ defmodule WicketdeskWeb.InboxLiveTest do
 
     reply(view, ctx.chat, "On its way")
     assert has_element?(view, ".from-staff", "On its way")
-    assert_push_event(view, "reply_sent", %{})
+    assert_push_event(view, "text_saved", %{})
     refute has_element?(view, ".tag-waiting")
 
     {:ok, _} = Chats.send_from_customer(ctx.customer, text("Thanks!"))
@@ -106,11 +106,11 @@ defmodule WicketdeskWeb.InboxLiveTest do
     {:ok, view, _html} = live(ctx.conn, ~p"/inbox/#{ctx.chat}")
     old = %{"reply" => %{"client_id" => id, "body" => "On its way"}}
     render_hook(view, "recover_draft", old)
-    assert_push_event(view, "reply_sent", %{})
+    assert_push_event(view, "text_saved", %{})
     refute draft_id(view, ctx.chat) == id
 
     # Even pressing Send with the old ID adds nothing.
-    render_hook(view, "send", old)
+    render_hook(view, "send_reply", old)
     assert view |> render() |> count("from-staff") == 1
   end
 

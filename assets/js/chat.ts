@@ -17,6 +17,7 @@ const status = find("chat-status")
 const typing = find("chat-typing")
 const form = find<HTMLFormElement>("chat-form")
 const nameField = find<HTMLInputElement>("chat-name")
+const contactField = find<HTMLInputElement>("chat-contact")
 const bodyField = find<HTMLTextAreaElement>("chat-body")
 
 const key = page.dataset.key!
@@ -104,9 +105,31 @@ function show(): void {
   everConnected ||= client.connected
   find("chat-welcome").hidden = wanted.length > 0
   find("chat-name-row").hidden = wanted.length > 0
+  showClosed()
   setText(typing, client.typingName ? `${client.typingName} is typing` : "")
   setText(status, statusText())
   status.classList.toggle("status-lost", everConnected && !client.connected)
+}
+
+// Someone who is already talking to a person need not know the hours.
+function closedNow(): boolean {
+  return client.opening?.open === false && client.holder?.status !== "assigned"
+}
+
+function showClosed(): void {
+  const closed = closedNow()
+  find("chat-closed").hidden = !closed
+  find("chat-contact-row").hidden = !closed || client.holder?.contact === true
+  if (!closed) return
+  const opens = client.opening?.opens_at
+  const when = opens ? ` We open again on ${weekday(opens)}.` : ""
+  setText(find("chat-closed-when"), `We are closed now.${when} You can leave a message.`)
+  setText(find("chat-closed-message"), client.opening?.message ?? "")
+}
+
+// In the customer's own time zone, which may not be the company's.
+function weekday(time: string): string {
+  return new Date(time).toLocaleString([], {weekday: "long", hour: "2-digit", minute: "2-digit"})
 }
 
 function statusText(): string {
@@ -121,7 +144,7 @@ function statusText(): string {
 
 function holderText(): string {
   switch (client.holder?.status) {
-    case "queued": return "Waiting for the next free person"
+    case "queued": return closedNow() ? "Your message is saved" : "Waiting for the next free person"
     case "assigned": return `You are chatting with ${client.holder.name}`
     case "closed": return "This chat is closed. Write to open it again"
     default: return "Connected"
@@ -136,7 +159,7 @@ form.addEventListener("submit", event => {
   event.preventDefault()
   const body = bodyField.value.trim()
   if (!body || client.refused) return
-  client.send({id: crypto.randomUUID(), body, name: nameField.value.trim()})
+  client.send({id: crypto.randomUUID(), body, name: nameField.value.trim(), contact: contactField.value.trim()})
   bodyField.value = ""
   bodyField.focus()
   scroll.scrollTop = scroll.scrollHeight

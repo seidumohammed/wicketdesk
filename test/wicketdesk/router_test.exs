@@ -115,6 +115,26 @@ defmodule Wicketdesk.RouterTest do
     assert Router.whereis(ctx.owner.company_id) not in [nil, old]
   end
 
+  test "chats that waited while closed are given out when it opens", ctx do
+    # The day has changed here if a test runs just before midnight, so the
+    # company simply opens at the start of every day.
+    all = Map.new(1..7, &{to_string(&1), ["00:00", "00:00"]})
+
+    Repo.update_all(from(c in Wicketdesk.Companies.Company),
+      set: [hours: %{"1" => ["10:00", "10:00"]}]
+    )
+
+    open_page(ctx.owner)
+    chat = new_chat(ctx)
+    settle(ctx)
+    assert status(chat) == :queued
+
+    # The timer sends this at the opening.
+    Repo.update_all(from(c in Wicketdesk.Companies.Company), set: [hours: all])
+    send(Router.whereis(ctx.owner.company_id), :time_passed)
+    eventually(fn -> status(chat) == :assigned end)
+  end
+
   describe "someone goes offline" do
     setup ctx do
       Application.put_env(:wicketdesk, :handover_ms, 400)

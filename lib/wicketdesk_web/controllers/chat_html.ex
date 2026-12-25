@@ -21,10 +21,18 @@ defmodule WicketdeskWeb.ChatHTML do
       </div>
       <p id="chat-typing" class="typing" aria-live="polite"></p>
 
+      <div id="chat-closed" class="notice closed-notice" role="status" hidden>
+        <p id="chat-closed-when" class="font-bold"></p>
+        <p id="chat-closed-message" class="whitespace-pre-line"></p>
+      </div>
       <form id="chat-form" class="composer">
         <div id="chat-name-row" class="composer-name">
           <label for="chat-name">Your name (optional)</label>
           <input id="chat-name" class="field" maxlength="80" autocomplete="given-name" />
+        </div>
+        <div id="chat-contact-row" class="composer-name" hidden>
+          <label for="chat-contact">Email or phone, if you may not come back here (optional)</label>
+          <input id="chat-contact" class="field" maxlength="160" autocomplete="email" />
         </div>
         <label for="chat-body" class="sr-only">Message</label>
         <textarea

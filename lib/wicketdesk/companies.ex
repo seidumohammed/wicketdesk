@@ -11,7 +11,7 @@ defmodule Wicketdesk.Companies do
 
   alias Wicketdesk.Accounts
   alias Wicketdesk.Accounts.{Roles, Scope, User}
-  alias Wicketdesk.Companies.{Company, Invitation, Website}
+  alias Wicketdesk.Companies.{Company, Invitation, SavedReply, Website}
   alias Wicketdesk.{Assignments, Repo, Token}
 
   @invitation_days 7
@@ -55,17 +55,80 @@ defmodule Wicketdesk.Companies do
 
   def get_company(%Scope{company: company}), do: Repo.get!(Company, company.id)
 
-  def update_company(%Scope{} = scope, attrs) do
+  def update_company(%Scope{} = scope, attrs), do: edit(scope, &Company.changeset(&1, attrs))
+
+  @doc "Changes the opening hours and the words shown while closed."
+  def update_hours(%Scope{} = scope, attrs), do: edit(scope, &Company.hours_changeset(&1, attrs))
+
+  defp edit(scope, change) do
     result =
       as_active_staff(scope, fn actor ->
-        if Roles.can_edit_company?(actor.role) do
-          scope |> get_company() |> Company.changeset(attrs) |> Repo.update()
-        else
-          {:error, :not_allowed}
-        end
+        if Roles.can_edit_company?(actor.role),
+          do: scope |> get_company() |> change.() |> Repo.update(),
+          else: {:error, :not_allowed}
       end)
 
-    with {:ok, _company} <- result, do: announce(scope.company.id)
+    with {:ok, company} <- result do
+      announce(company.id)
+      Phoenix.PubSub.broadcast(Wicketdesk.PubSub, hours_topic(company.id), {:hours, company})
+    end
+
+    result
+  end
+
+  @doc """
+  Follows the opening hours only. Sends `{:hours, company}`.
+
+  Customers use this. They do not need to hear about every change to staff.
+  """
+  def subscribe_hours(company_id),
+    do: Phoenix.PubSub.subscribe(Wicketdesk.PubSub, hours_topic(company_id))
+
+  defp hours_topic(company_id), do: "hours:#{company_id}"
+
+  ## Saved replies
+
+  @most_replies 100
+
+  def list_saved_replies(%Scope{company: company}) do
+    Repo.all(
+      from r in SavedReply,
+        where: r.company_id == ^company.id,
+        order_by: [fragment("lower(?)", r.name), r.id]
+    )
+  end
+
+  def get_saved_reply(%Scope{} = scope, id), do: fetch(SavedReply, scope, id)
+
+  @doc "Adds a saved reply, or changes the one given."
+  def save_reply(%Scope{} = scope, reply \\ %SavedReply{}, attrs) do
+    edit_replies(scope, fn ->
+      if reply.id do
+        with {:ok, reply} <- fetch(SavedReply, scope, reply.id),
+             do: reply |> SavedReply.changeset(attrs) |> Repo.update()
+      else
+        changeset = SavedReply.changeset(%SavedReply{company_id: scope.company.id}, attrs)
+
+        if length(list_saved_replies(scope)) >= @most_replies,
+          do: {:error, :full},
+          else: Repo.insert(changeset)
+      end
+    end)
+  end
+
+  def delete_saved_reply(%Scope{} = scope, id) do
+    edit_replies(scope, fn ->
+      with {:ok, reply} <- fetch(SavedReply, scope, id), do: Repo.delete(reply)
+    end)
+  end
+
+  defp edit_replies(scope, fun) do
+    result =
+      as_active_staff(scope, fn actor ->
+        if Roles.can_edit_saved_replies?(actor.role), do: fun.(), else: {:error, :not_allowed}
+      end)
+
+    with {:ok, _} <- result, do: announce(scope.company.id)
     result
   end
 

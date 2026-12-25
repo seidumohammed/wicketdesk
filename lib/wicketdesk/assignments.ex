@@ -22,7 +22,7 @@ defmodule Wicketdesk.Assignments do
 
   alias Wicketdesk.Accounts.{Scope, User}
   alias Wicketdesk.Assignments.Router
-  alias Wicketdesk.{Chats, Companies, Repo}
+  alias Wicketdesk.{Chats, Companies, OpeningHours, Presence, Repo}
   alias Wicketdesk.Chats.{Chat, Event}
   alias Wicketdesk.Companies.Company
 
@@ -35,13 +35,64 @@ defmodule Wicketdesk.Assignments do
   `{:error, :full}` if the caller has no room.
   """
   def take(%Scope{user: user, company: company}, %Chat{} = seen) do
-    move(company.id, seen, fn chat ->
+    company.id
+    |> move(seen, fn chat ->
       with :ok <- check(chat.agent_id != user.id, :changed),
            {:ok, user} <- lock_user(company.id, user.id),
            :ok <- check_room(user) do
         give(chat, user, :taken, user.id)
       end
     end)
+    |> then_look(company.id)
+  end
+
+  @doc """
+  Passes the caller's chat to a colleague, with a private note if there is one.
+
+  The colleague must be online, take new chats and have room. The note and the
+  move are saved together, or neither is.
+  """
+  def pass(%Scope{user: user, company: company} = scope, %Chat{} = seen, to_id, note \\ nil) do
+    result =
+      Repo.transact(fn ->
+        with {:ok, chat} <- lock_as_seen(company.id, seen),
+             :ok <- check(chat.agent_id == user.id, :changed),
+             :ok <- check(to_id != user.id, :not_allowed),
+             {:ok, to} <- lock_user(company.id, to_id),
+             :ok <- check(to.accepting_chats and online?(to), :away),
+             :ok <- check_room(to),
+             {:ok, note} <- insert_note(scope, chat, note),
+             {:ok, chat} <- give(chat, to, :passed, user.id) do
+          {:ok, {chat, note}}
+        end
+      end)
+
+    with {:ok, {chat, note}} <- result do
+      if note, do: Chats.announce_note(note)
+      then_look({:ok, Chats.announce_move(chat)}, company.id)
+    end
+  end
+
+  defp insert_note(_scope, _chat, nil), do: {:ok, nil}
+  defp insert_note(scope, chat, attrs), do: Chats.insert_note(scope, chat, attrs)
+
+  defp online?(user), do: MapSet.member?(Presence.online_ids(user.company_id), user.id)
+
+  @doc "Colleagues who can be given a chat now, as `%{id, name, held, limit}`."
+  def free_colleagues(%Scope{user: user, company: company}) do
+    online = company.id |> Presence.online_ids() |> MapSet.delete(user.id) |> Enum.to_list()
+
+    Repo.all(
+      from [u, c, chat] in free_agents(company.id, online),
+        order_by: [count(chat.id), u.name, u.id],
+        select: %{id: u.id, name: u.name, held: count(chat.id), limit: c.chat_limit}
+    )
+  end
+
+  # Whoever had the chat now has room for the next one.
+  defp then_look(result, company_id) do
+    with {:ok, _} <- result, do: Router.notify(company_id)
+    result
   end
 
   @doc "Takes the customer who has waited longest."
@@ -58,21 +109,18 @@ defmodule Wicketdesk.Assignments do
 
   @doc "Closes a chat that the caller has. A new message opens it again."
   def close(%Scope{user: user, company: company}, %Chat{} = seen) do
-    result =
-      move(company.id, seen, fn chat ->
-        with :ok <- check(chat.agent_id == user.id, :changed) do
-          update(chat, :closed, user.id,
-            status: :closed,
-            agent_id: nil,
-            queued_at: nil,
-            waiting_since: nil
-          )
-        end
-      end)
-
-    # Closing one makes room for the next.
-    with {:ok, _} <- result, do: Router.notify(company.id)
-    result
+    company.id
+    |> move(seen, fn chat ->
+      with :ok <- check(chat.agent_id == user.id, :changed) do
+        update(chat, :closed, user.id,
+          status: :closed,
+          agent_id: nil,
+          queued_at: nil,
+          waiting_since: nil
+        )
+      end
+    end)
+    |> then_look(company.id)
   end
 
   @doc "Says whether the caller wants new chats. The ones they have stay."
@@ -107,14 +155,16 @@ defmodule Wicketdesk.Assignments do
   Moves on the chats of people who left, then gives waiting chats to people
   who are online, until either runs out.
 
-  No chat moves because of a deadline before `not_before`. Returns the next
-  deadline as `{:ok, time}`, or `{:ok, nil}` if there is none, or `:gone` if
-  the company no longer exists.
+  No chat moves because of a deadline before `not_before`. While the company
+  is closed, waiting chats stay in the queue, where people can take them.
+
+  Returns `{:ok, time}` with the next moment to look again, or `{:ok, nil}` if
+  there is none, or `:gone` if the company no longer exists.
   """
   def share_out(company_id, online_ids, not_before \\ nil) do
     online = Enum.to_list(online_ids)
 
-    if Repo.exists?(from c in Company, where: c.id == ^company_id) do
+    if company = Repo.get(Company, company_id) do
       release_departed(company_id)
       update_deadlines(company_id, online, not_before)
 
@@ -122,8 +172,13 @@ defmodule Wicketdesk.Assignments do
       if hand_over(company_id, online) != [],
         do: update_deadlines(company_id, online, not_before)
 
-      share_next(company_id, online)
-      {:ok, next_deadline(company_id, online)}
+      opening = OpeningHours.next_opening(company)
+      if is_nil(opening), do: share_next(company_id, online)
+
+      # With nobody online there is no need to wake up for the opening. The
+      # first person to come is noticed anyway.
+      times = [next_deadline(company_id, online), if(online != [], do: opening)]
+      {:ok, times |> Enum.reject(&is_nil/1) |> Enum.min(DateTime, fn -> nil end)}
     else
       :gone
     end
@@ -164,19 +219,23 @@ defmodule Wicketdesk.Assignments do
   # Fewest chats first, then whoever has gone longest without a new one.
   defp next_agent(company_id, online) do
     Repo.one(
-      from u in User,
-        join: c in Company,
-        on: c.id == u.company_id,
-        left_join: chat in Chat,
-        on: chat.agent_id == u.id and chat.status == :assigned,
-        where: u.company_id == ^company_id and u.id in ^online,
-        where: u.accepting_chats and is_nil(u.deactivated_at),
-        group_by: [u.id, c.chat_limit],
-        having: count(chat.id) < c.chat_limit,
+      from [u, c, chat] in free_agents(company_id, online),
         order_by: [count(chat.id), asc_nulls_first: u.last_assigned_at, asc: u.id],
         limit: 1,
         select: u.id
     )
+  end
+
+  defp free_agents(company_id, online) do
+    from u in User,
+      join: c in Company,
+      on: c.id == u.company_id,
+      left_join: chat in Chat,
+      on: chat.agent_id == u.id and chat.status == :assigned,
+      where: u.company_id == ^company_id and u.id in ^online,
+      where: u.accepting_chats and is_nil(u.deactivated_at),
+      group_by: [u.id, c.chat_limit],
+      having: count(chat.id) < c.chat_limit
   end
 
   ## Going offline
@@ -294,16 +353,19 @@ defmodule Wicketdesk.Assignments do
 
   # Locks the chat, checks that it is still as the caller saw it, and tells
   # everyone after the change is saved.
-  defp move(company_id, %Chat{id: id, version: version}, fun) do
+  defp move(company_id, seen, fun) do
     result =
       Repo.transact(fn ->
-        with {:ok, chat} <- Chats.lock_chat(id: id, company_id: company_id),
-             :ok <- check(chat.version == version, :changed) do
-          fun.(chat)
-        end
+        with {:ok, chat} <- lock_as_seen(company_id, seen), do: fun.(chat)
       end)
 
     with {:ok, chat} <- result, do: {:ok, Chats.announce_move(chat)}
+  end
+
+  defp lock_as_seen(company_id, %Chat{id: id, version: version}) do
+    with {:ok, chat} <- Chats.lock_chat(id: id, company_id: company_id),
+         :ok <- check(chat.version == version, :changed),
+         do: {:ok, chat}
   end
 
   defp give(chat, user, kind, by_id) do

@@ -58,13 +58,13 @@ const WaitingTimes = {
   },
 }
 
-// LiveView hands an unsent reply back after a lost connection, but not after a
+// For replies and private notes. LiveView hands unsent text back after a lost connection, but not after a
 // page reload, and it reloads by itself when a proxy closes the connection. So
 // this tab keeps a copy, with the ID that stops the reply being saved twice.
-const ReplyBox = {
+const WritingBox = {
   mounted() {
     this.key = `wicketdesk:${this.el.dataset.staff}:${this.el.id}`
-    this.id = () => this.el.form.elements["reply[client_id]"]
+    this.id = () => this.el.form.elements[`${this.el.dataset.kind}[client_id]`]
     this.restore()
     this.el.addEventListener("input", () => this.remember())
     // While someone is composing, for example in Japanese, Enter picks a word.
@@ -73,9 +73,19 @@ const ReplyBox = {
       event.preventDefault()
       this.el.form.requestSubmit()
     })
-    this.handleEvent("reply_sent", () => {
+    this.handleEvent("text_saved", ({id}) => {
+      if(id !== this.el.id) return
       this.el.value = ""
       this.remember()
+    })
+    // A saved reply goes in where the cursor is, and Undo takes it out again.
+    this.handleEvent("insert_text", ({id, text}) => {
+      if(id !== this.el.id) return
+      this.el.focus()
+      if(!document.execCommand("insertText", false, text)) {
+        this.el.setRangeText(text, this.el.selectionStart, this.el.selectionEnd, "end")
+        this.el.dispatchEvent(new Event("input", {bubbles: true}))
+      }
     })
   },
   restore() {
@@ -84,7 +94,7 @@ const ReplyBox = {
       if(!saved || this.el.value) return
       this.id().value = saved.client_id
       this.el.value = saved.body
-      this.pushEvent("recover_draft", {reply: saved})
+      this.pushEvent("recover_draft", {[this.el.dataset.kind]: saved})
     } catch {
       // Storage can be switched off. Writing still works without the copy.
     }
@@ -108,7 +118,7 @@ const liveSocket = new LiveSocket("/live", Socket, {
   // Someone who works in another tab is still at their desk.
   reconnectWhenHidden: true,
   params: {_csrf_token: csrfToken},
-  hooks: {StayAtEnd, ReplyBox, WaitingTimes},
+  hooks: {StayAtEnd, WritingBox, WaitingTimes},
 })
 
 // Keeps a background tab connected, or its owner would lose their chats.
@@ -123,6 +133,8 @@ heartbeat.onmessage = () => {
 topbar.config({barColors: {0: "#0b6b5d"}, shadowColor: "rgba(0, 0, 0, .3)"})
 window.addEventListener("phx:page-loading-start", _info => topbar.show(300))
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
+
+window.addEventListener("wicketdesk:clear", event => event.target.value = "")
 
 // "Copy link" button. Selecting the text first means the person can still copy
 // it by hand if the browser refuses.

@@ -12,10 +12,14 @@ defmodule Wicketdesk.Chats.Chat do
   use Ecto.Schema
   import Ecto.Changeset
 
+  alias Wicketdesk.Chats.Message
+
   schema "chats" do
     field :company_id, :id
     field :token_hash, :binary, redact: true
     field :customer_name, :string
+    field :customer_contact, :string, redact: true
+    field :tags, {:array, :string}, default: []
     field :last_seq, :integer, default: 0
     field :last_message_at, :utc_datetime_usec
     field :waiting_since, :utc_datetime_usec
@@ -31,9 +35,37 @@ defmodule Wicketdesk.Chats.Chat do
   def changeset(chat, attrs) do
     chat
     |> cast(attrs, [:customer_name])
-    |> update_change(:customer_name, &Wicketdesk.Chats.Message.clean/1)
+    |> update_change(:customer_name, &Message.clean/1)
     |> validate_length(:customer_name, max: 80, count: :codepoints)
     |> foreign_key_constraint(:company_id)
+    |> contact_changeset(attrs)
+  end
+
+  @doc "How to reach the customer elsewhere. They may add it later."
+  def contact_changeset(chat, attrs) do
+    chat
+    |> cast(attrs, [:customer_contact], empty_values: [])
+    |> update_change(:customer_contact, &Message.clean/1)
+    |> validate_length(:customer_contact, max: 160, count: :codepoints)
+  end
+
+  @most_tags 8
+  @longest_tag 30
+
+  def longest_tag, do: @longest_tag
+
+  @doc "Adds a tag, in small letters and without repeats."
+  def add_tag(chat, text) do
+    tag = text |> to_string() |> String.replace("\0", "") |> String.split() |> Enum.join(" ")
+    tag = String.downcase(tag)
+
+    cond do
+      tag == "" -> {:error, "Write a tag first."}
+      String.length(tag) > @longest_tag -> {:error, "A tag has at most #{@longest_tag} letters."}
+      tag in chat.tags -> {:ok, chat.tags}
+      length(chat.tags) >= @most_tags -> {:error, "A chat has at most #{@most_tags} tags."}
+      true -> {:ok, Enum.sort([tag | chat.tags])}
+    end
   end
 
   @doc "The customer's name, or a number if they gave none."

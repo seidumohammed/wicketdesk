@@ -16,6 +16,8 @@ export interface Unsent {
   id: string
   body: string
   name: string
+  // How to reach them elsewhere. Asked for only while the company is closed.
+  contact?: string
 }
 
 export interface Pending extends Unsent {

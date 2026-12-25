@@ -110,7 +110,7 @@ defmodule WicketdeskWeb.CustomerChannelTest do
     [chat] = Chats.list_chats(ctx.staff)
     {:ok, chat} = Assignments.take(ctx.staff, chat)
     assert_push "holder", %{status: :assigned, version: 2} = holder
-    assert holder == %{status: :assigned, version: 2, name: "Olive"}
+    assert holder == %{status: :assigned, version: 2, name: "Olive", contact: false}
 
     {:ok, _} = Assignments.close(ctx.staff, chat)
     assert_push "holder", %{status: :closed, name: nil}
@@ -138,5 +138,34 @@ defmodule WicketdeskWeb.CustomerChannelTest do
 
     ref = push(socket, "send", message("Still works"))
     assert_reply ref, :ok, _
+  end
+
+  test "a private note is never sent to the customer", ctx do
+    chat = taken_chat_fixture(ctx.customer, ctx.staff)
+    {:ok, _, socket} = open(ctx)
+    {:ok, _} = Chats.add_note(ctx.staff, chat, text("Only for us"))
+    {:ok, _} = Chats.send_from_staff(ctx.staff, chat, text("For you"))
+
+    assert_push "message", %{body: "For you", seq: 2}
+    refute_push _any, %{body: "Only for us"}, 100
+    ref = push(socket, "catch_up", %{"after" => 0})
+    assert_reply ref, :ok, %{messages: messages}
+    assert Enum.map(messages, & &1.body) == ["Hello", "For you"]
+  end
+
+  test "the customer hears when the company closes, and can leave a contact", ctx do
+    {:ok, page, socket} = open(ctx)
+    assert page.opening == %{open: true, opens_at: nil, message: nil}
+
+    day = Date.utc_today() |> Date.add(2) |> Date.day_of_week()
+    days = %{to_string(day) => %{"open" => "true", "from" => "10:00", "to" => "11:00"}}
+    attrs = %{"limited" => "true", "days" => days, "closed_message" => "Back soon"}
+    {:ok, _} = Wicketdesk.Companies.update_hours(ctx.staff, attrs)
+    assert_push "opening", %{open: false, opens_at: %DateTime{}, message: "Back soon"}
+
+    ref = push(socket, "send", Map.put(message("Hello"), "contact", "rae@mail.example"))
+    assert_reply ref, :ok, _
+    assert_push "holder", %{status: :queued, contact: true}
+    assert [%{customer_contact: "rae@mail.example"}] = Chats.list_chats(ctx.staff)
   end
 end

@@ -16,7 +16,7 @@ defmodule Wicketdesk.Chats do
 
   alias Wicketdesk.Accounts.{Scope, User}
   alias Wicketdesk.Assignments
-  alias Wicketdesk.Chats.{Chat, Customer, Message}
+  alias Wicketdesk.Chats.{Chat, Customer, Event, Message, Note}
   alias Wicketdesk.Companies.Company
   alias Wicketdesk.{Repo, Token}
 
@@ -67,7 +67,10 @@ defmodule Wicketdesk.Chats do
     Phoenix.PubSub.unsubscribe(Wicketdesk.PubSub, chat_topic(chat_or_customer))
   end
 
-  @doc "Follows a company's list of chats. Sends `{:chat, chat}`."
+  @doc """
+  Follows a company's list of chats. Sends `{:chat, chat}` and `{:note, note}`.
+  Only staff may be subscribed to this.
+  """
   def subscribe_inbox(%Scope{company: company}) do
     Phoenix.PubSub.subscribe(Wicketdesk.PubSub, inbox_topic(company.id))
   end
@@ -169,6 +172,126 @@ defmodule Wicketdesk.Chats do
     )
   end
 
+  ## Notes, tags and history, for staff
+
+  @doc """
+  Puts the private notes between messages, in the order they were written.
+
+  `before` is the number of the first message that is already on the screen.
+  """
+  def with_notes(scope, chat, messages, before \\ nil)
+  def with_notes(_scope, _chat, [], _before), do: []
+
+  def with_notes(%Scope{company: company}, %Chat{id: id}, [first | _] = messages, before) do
+    query =
+      from n in Note,
+        where: n.chat_id == ^id and n.company_id == ^company.id and n.after_seq >= ^first.seq,
+        order_by: n.id,
+        preload: :user
+
+    query = if before, do: where(query, [n], n.after_seq < ^before), else: query
+
+    Enum.sort_by(messages ++ Repo.all(query), fn
+      %Message{seq: seq} -> {seq, 0}
+      %Note{after_seq: seq, id: id} -> {seq, id}
+    end)
+  end
+
+  @doc "Saves a private note. Anyone on the team may add one to any chat."
+  def add_note(%Scope{company: company, user: user} = scope, %Chat{id: id}, attrs) do
+    result =
+      Repo.transact(fn ->
+        with {:ok, chat} <- lock_chat(id: id, company_id: company.id),
+             :ok <- check_active(user) do
+          insert_note(scope, chat, attrs)
+        end
+      end)
+
+    with {:ok, note} <- result, do: {:ok, announce_note(note)}
+  end
+
+  @doc "Saves a note. Call it while the chat is locked, then `announce_note/1`."
+  def insert_note(%Scope{user: user}, chat, attrs) do
+    note = %Note{
+      company_id: chat.company_id,
+      chat_id: chat.id,
+      user_id: user.id,
+      after_seq: chat.last_seq
+    }
+
+    changeset = Note.changeset(note, attrs)
+
+    with {:ok, new} <- Ecto.Changeset.apply_action(changeset, :insert) do
+      # The same note may arrive again after a lost connection.
+      case Repo.get_by(Note, chat_id: chat.id, client_id: new.client_id, user_id: user.id) do
+        nil -> Repo.insert(changeset, log: false)
+        earlier -> {:ok, earlier}
+      end
+    end
+  end
+
+  @doc "Shows a note to staff. It never goes to the customer's topic."
+  def announce_note(note) do
+    note = Repo.preload(note, :user)
+    broadcast(inbox_topic(note.company_id), {:note, note})
+    note
+  end
+
+  @doc "Whether this person's note with this ID was saved."
+  def noted?(%Scope{company: company, user: user}, %Chat{id: id}, client_id) do
+    match?({:ok, _}, Ecto.UUID.cast(client_id)) and
+      Repo.exists?(
+        from n in Note,
+          where: n.chat_id == ^id and n.company_id == ^company.id,
+          where: n.client_id == ^client_id and n.user_id == ^user.id
+      )
+  end
+
+  def add_tag(scope, chat, text), do: change_tags(scope, chat, &Chat.add_tag(&1, text))
+
+  def remove_tag(scope, chat, tag),
+    do: change_tags(scope, chat, &{:ok, List.delete(&1.tags, tag)})
+
+  # The tags are read while the chat is locked, so two people can add one each.
+  defp change_tags(%Scope{company: company, user: user}, %Chat{id: id}, change) do
+    result =
+      Repo.transact(fn ->
+        with {:ok, chat} <- lock_chat(id: id, company_id: company.id),
+             :ok <- check_active(user),
+             {:ok, tags} <- change.(chat) do
+          chat |> Ecto.Changeset.change(tags: tags) |> Repo.update()
+        end
+      end)
+
+    with {:ok, chat} <- result do
+      chat = Repo.preload(chat, :agent)
+      broadcast(inbox_topic(chat.company_id), {:chat, chat})
+      {:ok, chat}
+    end
+  end
+
+  @doc "Tags the company has used, for suggestions."
+  def known_tags(%Scope{company: company}) do
+    Repo.all(
+      from c in Chat,
+        where: c.company_id == ^company.id and c.tags != [],
+        distinct: true,
+        order_by: 1,
+        limit: 100,
+        select: fragment("unnest(?)", c.tags)
+    )
+  end
+
+  @doc "Every move of a chat, oldest first."
+  def history(%Scope{company: company}, %Chat{id: id}) do
+    Repo.all(
+      from e in Event,
+        where: e.chat_id == ^id and e.company_id == ^company.id,
+        order_by: e.version,
+        preload: [:agent, :by]
+    )
+  end
+
   ## Reading, for a customer
 
   @doc "Up to one page of the customer's own messages after a number."
@@ -196,7 +319,11 @@ defmodule Wicketdesk.Chats do
     if chat, do: chat |> Repo.preload(:agent) |> holder()
   end
 
-  defp holder(chat), do: Map.take(chat, [:version, :status, :agent])
+  defp holder(chat) do
+    chat
+    |> Map.take([:version, :status, :agent])
+    |> Map.put(:contact?, chat.customer_contact != nil)
+  end
 
   ## Sending
 
@@ -207,7 +334,9 @@ defmodule Wicketdesk.Chats do
   def send_from_customer(%Customer{} = customer, attrs) do
     message = %Message{company_id: customer.company_id, sender: :customer}
 
-    save(message, attrs, fn -> find_or_create_chat(customer, attrs) end)
+    save(message, attrs, fn ->
+      with {:ok, chat} <- find_or_create_chat(customer, attrs), do: save_contact(chat, attrs)
+    end)
   end
 
   @doc """
@@ -344,6 +473,14 @@ defmodule Wicketdesk.Chats do
            ) do
       lock_chat(key)
     end
+  end
+
+  defp save_contact(chat, attrs) do
+    changeset = Chat.contact_changeset(chat, attrs)
+    # Leaving the field empty does not remove an earlier answer.
+    if Ecto.Changeset.get_change(changeset, :customer_contact) || not changeset.valid?,
+      do: Repo.update(changeset, log: false),
+      else: {:ok, chat}
   end
 
   @doc "Locks a chat until the transaction ends."

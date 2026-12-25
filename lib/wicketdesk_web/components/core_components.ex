@@ -55,11 +55,13 @@ defmodule WicketdeskWeb.CoreComponents do
   attr :label, :string, required: true
   attr :hint, :string, default: nil
   attr :value, :any
-  attr :type, :string, default: "text", values: ~w(email password select text)
+  attr :type, :string, default: "text", values: ~w(email password select text textarea)
   attr :field, Phoenix.HTML.FormField
   attr :errors, :list, default: []
   attr :options, :list, default: []
-  attr :rest, :global, include: ~w(autocomplete disabled maxlength placeholder readonly required)
+
+  attr :rest, :global,
+    include: ~w(autocomplete disabled maxlength placeholder readonly required rows)
 
   def input(%{field: %Phoenix.HTML.FormField{} = field} = assigns) do
     errors = if Phoenix.Component.used_input?(field), do: field.errors, else: []
@@ -105,8 +107,17 @@ defmodule WicketdeskWeb.CoreComponents do
       >
         {Phoenix.HTML.Form.options_for_select(@options, @value)}
       </select>
+      <textarea
+        :if={@type == "textarea"}
+        id={@id}
+        name={@name}
+        class="field"
+        aria-invalid={@invalid}
+        aria-describedby={@described_by}
+        {@rest}
+      >{Phoenix.HTML.Form.normalize_value("textarea", @value)}</textarea>
       <input
-        :if={@type != "select"}
+        :if={@type not in ["select", "textarea"]}
         type={@type}
         id={@id}
         name={@name}

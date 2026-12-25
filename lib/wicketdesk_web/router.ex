@@ -72,12 +72,14 @@ defmodule WicketdeskWeb.Router do
     live_session :staff, on_mount: {WicketdeskWeb.Auth, :signed_in} do
       live "/inbox", InboxLive
       live "/inbox/:id", InboxLive
+      live "/search", SearchLive
       live "/team", TeamLive
     end
 
     live_session :company_editors,
       on_mount: [{WicketdeskWeb.Auth, :signed_in}, {WicketdeskWeb.Auth, :edits_company}] do
       live "/company", CompanyLive
+      live "/company/replies", SavedRepliesLive
     end
   end
 end
