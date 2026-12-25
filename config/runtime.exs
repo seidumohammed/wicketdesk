@@ -36,6 +36,12 @@ if config_env() == :prod do
     ssl: System.get_env("DATABASE_SSL") != "false",
     pool_size: String.to_integer(System.get_env("POOL_SIZE", "5"))
 
+  # Render makes a secret of 44 characters and Phoenix needs at least 64. The
+  # hash is longer, always the same, and as hard to guess as the secret.
+  secret = required.("SECRET_KEY_BASE")
+  if byte_size(secret) < 40, do: raise("SECRET_KEY_BASE is too short. Use 40 characters or more.")
+  secret_key_base = :sha512 |> :crypto.hash(secret) |> Base.encode64()
+
   # Render sets RENDER_EXTERNAL_HOSTNAME. PHX_HOST is for a domain of your own.
   host = System.get_env("PHX_HOST") || required.("RENDER_EXTERNAL_HOSTNAME")
 
@@ -44,7 +50,7 @@ if config_env() == :prod do
     url: [host: host, port: 443, scheme: "https"],
     # All addresses, in both the older and the newer form.
     http: [ip: {0, 0, 0, 0, 0, 0, 0, 0}],
-    secret_key_base: required.("SECRET_KEY_BASE")
+    secret_key_base: secret_key_base
 
   # The header in which the host's proxy puts the visitor's address. Name one
   # only if visitors cannot set it themselves, or the limits can be avoided.

@@ -4,6 +4,9 @@ defmodule Wicketdesk.LiveSettingsTest do
 
   @neon "postgresql://me:secret@db.example/desk?sslmode=require&channel_binding=require"
 
+  # As long as the one Render makes.
+  @secret Base.encode64(String.duplicate("k", 32))
+
   defp settings(env) do
     System.put_env(env)
     on_exit(fn -> env |> Map.keys() |> Enum.each(&System.delete_env/1) end)
@@ -14,7 +17,7 @@ defmodule Wicketdesk.LiveSettingsTest do
     settings =
       settings(%{
         "DATABASE_URL" => @neon,
-        "SECRET_KEY_BASE" => "x",
+        "SECRET_KEY_BASE" => @secret,
         "RENDER_EXTERNAL_HOSTNAME" => "desk.example"
       })
 
@@ -29,6 +32,23 @@ defmodule Wicketdesk.LiveSettingsTest do
 
     refute settings[:registration_open]
     assert settings[:address_header] == nil
+  end
+
+  test "a secret from Render is long enough for sign-in cookies" do
+    env = %{
+      "DATABASE_URL" => @neon,
+      "SECRET_KEY_BASE" => @secret,
+      "RENDER_EXTERNAL_HOSTNAME" => "desk.example"
+    }
+
+    assert byte_size(@secret) == 44
+    key = settings(env)[WicketdeskWeb.Endpoint][:secret_key_base]
+    assert byte_size(key) >= 64
+    refute key == @secret
+
+    assert_raise RuntimeError, ~r/too short/, fn ->
+      settings(%{env | "SECRET_KEY_BASE" => "short"})
+    end
   end
 
   test "a missing setting is named" do
