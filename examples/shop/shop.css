@@ -1,0 +1,6 @@
+/* Loud rules on purpose. None of them may reach the chat box. */
+body { font: 18px/1.6 Georgia, serif; margin: 2rem; color: #2b2118; background: #fdf6ec; }
+button { background: crimson !important; color: yellow !important; font-size: 30px !important; }
+iframe { width: 40px !important; border: 9px solid red !important; }
+div { transform: rotate(3deg); }
+.note { background: #fff1c9; padding: .5rem 1rem; }

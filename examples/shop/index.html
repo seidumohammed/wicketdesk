@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- A strict policy, to show that the chat box needs only these two lines. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self';
+        script-src http://127.0.0.1:8070;
+        frame-src http://127.0.0.1:8070"
+    />
+    <title>Bramble &amp; Co, a made-up shop</title>
+    <link rel="stylesheet" href="shop.css" />
+    <!-- The key belongs to the sample company in priv/repo/seeds.exs. -->
+    <script
+      async
+      src="http://127.0.0.1:8070/assets/js/widget.js"
+      data-company="b4a3b1e0-0000-4000-8000-000000000001"
+    ></script>
+  </head>
+  <body>
+    <p class="note">A made-up shop for testing. Nothing here is for sale.</p>
+    <h1>Bramble &amp; Co</h1>
+    <p>Houseplants, delivered in their pots.</p>
+    <nav><a href="index.html">Plants</a> <a href="index.html?page=delivery">Delivery</a></nav>
+    <ul>
+      <li>Monstera, £24</li>
+      <li>Snake plant, £18</li>
+      <li>Boston fern, £15</li>
+    </ul>
+    <button>Add to basket</button>
+  </body>
+</html>

@@ -1,0 +1,25 @@
+# Hosting plan for Render. Nothing here is secret. Render asks for the values
+# marked "sync: false" when the service is created.
+services:
+  - type: web
+    name: wicketdesk
+    runtime: elixir
+    plan: free
+    region: frankfurt
+    buildCommand: bash scripts/build.sh
+    startCommand: bash scripts/start.sh
+    healthCheckPath: /health
+    envVars:
+      - key: ELIXIR_VERSION
+        value: "1.20.5"
+      - key: ERLANG_VERSION
+        value: "29.1"
+      - key: DATABASE_URL
+        sync: false
+      - key: SECRET_KEY_BASE
+        generateValue: true
+      # One server, so it needs no connection to other servers.
+      - key: RELEASE_DISTRIBUTION
+        value: none
+      # Left out on purpose until it is tested on the live server:
+      # CLIENT_ADDRESS_HEADER. See README.md.

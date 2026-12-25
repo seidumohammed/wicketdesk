@@ -1,0 +1,26 @@
+defmodule Wicketdesk.Accounts.Roles do
+  @moduledoc """
+  What each role may do. Every permission check in the app comes here.
+
+  Roles are `:owner`, `:manager` and `:agent`.
+  """
+
+  @roles [:owner, :manager, :agent]
+
+  def all, do: @roles
+
+  @doc "Roles that someone with this role may invite, turn off or turn on."
+  def manageable(:owner), do: @roles
+  def manageable(:manager), do: [:agent]
+  def manageable(:agent), do: []
+
+  def can_manage?(actor_role, target_role), do: target_role in manageable(actor_role)
+
+  def can_manage_staff?(role), do: manageable(role) != []
+
+  def can_change_roles?(role), do: role == :owner
+
+  def can_edit_company?(role), do: role in [:owner, :manager]
+
+  def can_edit_websites?(role), do: role == :owner
+end

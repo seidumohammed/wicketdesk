@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "description": "Type checking for the customer chat. Nothing here is sent to browsers.",
+  "devDependencies": {
+    "@types/phoenix": "1.6.8",
+    "typescript": "7.1.2"
+  }
+}

@@ -1,0 +1,81 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: wicketdesk
+          POSTGRES_PASSWORD: wicketdesk_dev_only
+        ports:
+          - 5441:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      MIX_ENV: test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29.1"
+          elixir-version: "1.20.5"
+          version-type: strict
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: mix deps.get
+      - run: mix assets.setup
+      - run: mix check
+
+  # Builds and starts the live version with the same scripts as the host.
+  live-version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: wicketdesk
+          POSTGRES_PASSWORD: wicketdesk_dev_only
+        ports:
+          - 5441:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: ecto://wicketdesk:wicketdesk_dev_only@127.0.0.1:5441/wicketdesk
+      DATABASE_SSL: "false"
+      PHX_HOST: desk.example
+      PORT: "8070"
+      RELEASE_DISTRIBUTION: none
+    steps:
+      - uses: actions/checkout@v7
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29.1"
+          elixir-version: "1.20.5"
+          version-type: strict
+      - run: bash scripts/build.sh
+      - name: Start it and ask for its pages
+        run: |
+          export SECRET_KEY_BASE="$(openssl rand -hex 48)"
+          bash scripts/start.sh > server.log 2>&1 &
+          for _ in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8070/health && break
+            sleep 1
+          done
+          ask() { curl -sf -H "Host: desk.example" -H "X-Forwarded-Proto: https" "http://127.0.0.1:8070$1"; }
+          ask / | grep -q "Try the demo"
+          ask /assets/js/widget.js > /dev/null
+      - if: failure()
+        run: cat server.log

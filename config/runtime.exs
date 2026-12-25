@@ -1,0 +1,51 @@
+import Config
+
+# Read each time the app starts, in every environment. The live server gets
+# its settings from environment variables. README.md lists them.
+
+config :wicketdesk, WicketdeskWeb.Endpoint,
+  http: [port: String.to_integer(System.get_env("PORT", "8070"))]
+
+if config_env() == :dev do
+  # Reload browser tabs when matching files change.
+  config :wicketdesk, WicketdeskWeb.Endpoint,
+    live_reload: [
+      web_console_logger: true,
+      patterns: [
+        ~r"priv/static/(?!uploads/).*\.(js|css|png|jpeg|jpg|gif|svg)$"E,
+        ~r"priv/gettext/.*\.po$"E,
+        ~r"lib/wicketdesk_web/router\.ex$"E,
+        ~r"lib/wicketdesk_web/(controllers|live|components)/.*\.(ex|heex)$"E
+      ]
+    ]
+end
+
+if config_env() == :prod do
+  required = fn name ->
+    System.get_env(name) || raise "The setting #{name} is missing. See README.md."
+  end
+
+  # The connection is encrypted and the server's certificate is checked.
+  # Turn this off only for a database on the same computer.
+  config :wicketdesk, Wicketdesk.Repo,
+    url: required.("DATABASE_URL"),
+    ssl: System.get_env("DATABASE_SSL") != "false",
+    pool_size: String.to_integer(System.get_env("POOL_SIZE", "5"))
+
+  # Render sets RENDER_EXTERNAL_HOSTNAME. PHX_HOST is for a domain of your own.
+  host = System.get_env("PHX_HOST") || required.("RENDER_EXTERNAL_HOSTNAME")
+
+  config :wicketdesk, WicketdeskWeb.Endpoint,
+    server: true,
+    url: [host: host, port: 443, scheme: "https"],
+    # All addresses, in both the older and the newer form.
+    http: [ip: {0, 0, 0, 0, 0, 0, 0, 0}],
+    secret_key_base: required.("SECRET_KEY_BASE")
+
+  # The header in which the host's proxy puts the visitor's address. Name one
+  # only if visitors cannot set it themselves, or the limits can be avoided.
+  config :wicketdesk, :address_header, System.get_env("CLIENT_ADDRESS_HEADER")
+
+  # Closed by default, so the public demo collects no names or emails.
+  config :wicketdesk, :registration_open, System.get_env("OPEN_REGISTRATION") == "true"
+end
