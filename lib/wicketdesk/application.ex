@@ -7,13 +7,17 @@ defmodule Wicketdesk.Application do
 
   @impl true
   def start(_type, _args) do
-    children = [
-      Wicketdesk.Repo,
-      {Phoenix.PubSub, name: Wicketdesk.PubSub},
-      Wicketdesk.Limits,
-      Wicketdesk.Demo.Cleaner,
-      WicketdeskWeb.Endpoint
-    ]
+    children =
+      [
+        Wicketdesk.Repo,
+        {Phoenix.PubSub, name: Wicketdesk.PubSub},
+        Wicketdesk.Presence,
+        Wicketdesk.Limits
+      ] ++
+        Wicketdesk.Assignments.Router.children() ++
+        [
+          WicketdeskWeb.Endpoint
+        ]
 
     # See https://elixir.hexdocs.pm/Supervisor.html
     # for other strategies and supported options

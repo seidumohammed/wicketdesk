@@ -72,16 +72,17 @@ defmodule Wicketdesk.WebsiteTest do
     assert length(left) == 9
   end
 
-  test "the company form cannot change websites or make a demo" do
+  test "the company form cannot change websites" do
     owner = owner_fixture()
 
     {:ok, company} =
       Companies.update_company(scope(owner), %{
         "name" => "New",
         "websites" => ["https://evil.example"],
-        "demo_ends_at" => "2030-01-01T00:00:00Z"
+        "chat_key" => Ecto.UUID.generate()
       })
 
-    assert %{name: "New", websites: [], demo_ends_at: nil} = company
+    assert %{name: "New", websites: []} = company
+    assert company.chat_key == owner.company.chat_key
   end
 end

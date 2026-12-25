@@ -2,11 +2,14 @@ defmodule WicketdeskWeb.TeamLive do
   use WicketdeskWeb, :live_view
 
   alias Wicketdesk.Accounts.Roles
-  alias Wicketdesk.Companies
+  alias Wicketdesk.{Companies, Presence}
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Companies.subscribe(socket.assigns.current_scope)
+    if connected?(socket) do
+      Companies.subscribe(socket.assigns.current_scope)
+      Presence.subscribe(socket.assigns.current_scope.company.id)
+    end
 
     {:ok,
      socket
@@ -18,6 +21,10 @@ defmodule WicketdeskWeb.TeamLive do
   # Another person changed something, so read it again.
   @impl true
   def handle_info(:company_changed, socket), do: {:noreply, load(socket)}
+  def handle_info(%{event: "presence_diff"}, socket), do: {:noreply, assign_online(socket)}
+
+  defp assign_online(socket),
+    do: assign(socket, online: Presence.online_ids(socket.assigns.current_scope.company.id))
 
   @impl true
   def handle_event("check", %{"invitation" => attrs}, socket) do
@@ -81,17 +88,18 @@ defmodule WicketdeskWeb.TeamLive do
 
   defp message(:yourself), do: "You cannot turn off your own account."
   defp message(:not_found), do: "That is no longer here. The list has been refreshed."
-  defp message(:demo), do: "Invitations are turned off in the demo."
   defp message(_not_allowed), do: "Your role does not allow that."
 
   defp load(socket) do
     scope = socket.assigns.current_scope
     manages? = Roles.can_manage_staff?(scope.user.role)
 
-    assign(socket,
+    socket
+    |> assign_online()
+    |> assign(
       staff: Companies.list_staff(scope),
       manages?: manages?,
-      invites?: manages? and not Wicketdesk.Demo.demo?(scope.company),
+      invites?: manages?,
       invitations: if(manages?, do: Companies.list_open_invitations(scope), else: [])
     )
   end
@@ -111,7 +119,7 @@ defmodule WicketdeskWeb.TeamLive do
             <h2 id="staff-title">People</h2>
             <ul class="rows">
               <li :for={person <- @staff} id={"person-#{person.id}"}>
-                <.person person={person} me={@current_scope.user} />
+                <.person person={person} me={@current_scope.user} online={@online} />
               </li>
             </ul>
           </section>
@@ -189,6 +197,7 @@ defmodule WicketdeskWeb.TeamLive do
 
   attr :person, :map, required: true
   attr :me, :map, required: true
+  attr :online, :any, required: true
 
   defp person(assigns) do
     ~H"""
@@ -197,6 +206,10 @@ defmodule WicketdeskWeb.TeamLive do
         {@person.name}
         <span :if={@person.id == @me.id} class="tag">You</span>
         <span :if={@person.deactivated_at} class="tag tag-off">Turned off</span>
+        <span :if={MapSet.member?(@online, @person.id)} class="tag">Online</span>
+        <span :if={not @person.accepting_chats and is_nil(@person.deactivated_at)} class="tag tag-off">
+          No new chats
+        </span>
       </p>
       <p class="quiet break-words">{@person.email}</p>
     </div>

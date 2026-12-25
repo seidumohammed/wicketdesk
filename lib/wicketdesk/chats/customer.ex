@@ -8,5 +8,5 @@ defmodule Wicketdesk.Chats.Customer do
 
   @enforce_keys [:company_id, :token_hash]
   @derive {Inspect, only: [:company_id]}
-  defstruct [:company_id, :token_hash, demo?: false]
+  defstruct [:company_id, :token_hash]
 end

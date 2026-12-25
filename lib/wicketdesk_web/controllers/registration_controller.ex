@@ -18,7 +18,7 @@ defmodule WicketdeskWeb.RegistrationController do
     case Companies.register_company(params) do
       {:ok, owner} ->
         conn
-        |> put_flash(:info, "#{owner.company.name} is ready. Invite your team below.")
+        |> put_flash(:info, "#{owner.company.name} is ready.")
         |> Auth.sign_in(owner)
 
       # Check both halves again, so all mistakes appear at once. The half that
@@ -31,13 +31,13 @@ defmodule WicketdeskWeb.RegistrationController do
     end
   end
 
-  # The public demo server takes no sign-ups, so it collects no real details.
+  # Whoever runs the server can stop new sign-ups.
   defp check_open(conn, _opts) do
     if Application.fetch_env!(:wicketdesk, :registration_open) do
       conn
     else
       conn
-      |> put_flash(:info, "New companies cannot join here. Try the demo instead.")
+      |> put_flash(:info, "New companies cannot join at the moment.")
       |> redirect(to: ~p"/")
       |> halt()
     end

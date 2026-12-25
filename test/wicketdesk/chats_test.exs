@@ -5,7 +5,7 @@ defmodule Wicketdesk.ChatsTest do
 
   alias Wicketdesk.Chats
   alias Wicketdesk.Chats.{Chat, Message}
-  alias Wicketdesk.{Companies, Token}
+  alias Wicketdesk.{Assignments, Companies, Token}
 
   setup do
     owner = owner_fixture()
@@ -15,8 +15,8 @@ defmodule Wicketdesk.ChatsTest do
   defp bodies(messages), do: Enum.map(messages, &{&1.seq, &1.body})
 
   test "both sides share one numbered list", ctx do
-    chat = chat_fixture(ctx.customer, ctx.staff, "Hello")
-    {:ok, _} = Chats.send_from_staff(ctx.staff, chat.id, text("Hi Rae"))
+    chat = taken_chat_fixture(ctx.customer, ctx.staff, "Hello")
+    {:ok, _} = Chats.send_from_staff(ctx.staff, chat, text("Hi Rae"))
     {:ok, _} = Chats.send_from_customer(ctx.customer, text("A question"))
 
     expected = [{1, "Hello"}, {2, "Hi Rae"}, {3, "A question"}]
@@ -40,7 +40,9 @@ defmodule Wicketdesk.ChatsTest do
     message = text("Hello")
     {:ok, first} = Chats.send_from_customer(ctx.customer, message)
 
-    assert {:error, changeset} = Chats.send_from_staff(ctx.staff, first.chat_id, message)
+    {:ok, chat} = Chats.get_chat(ctx.staff, first.chat_id)
+    {:ok, chat} = Assignments.take(ctx.staff, chat)
+    assert {:error, changeset} = Chats.send_from_staff(ctx.staff, chat, message)
     assert %{client_id: [_]} = errors_on(changeset)
   end
 
@@ -71,7 +73,7 @@ defmodule Wicketdesk.ChatsTest do
     assert Chats.get_chat(other, chat.id) == {:error, :not_found}
     assert Chats.recent_messages(other, chat) == []
     assert Chats.messages_after(other, chat, 0) == []
-    assert Chats.send_from_staff(other, chat.id, text("Hi")) == {:error, :not_found}
+    assert Chats.send_from_staff(other, chat, text("Hi")) == {:error, :not_found}
   end
 
   test "a customer reads only their own chat", ctx do
@@ -105,17 +107,17 @@ defmodule Wicketdesk.ChatsTest do
     chat = chat_fixture(ctx.customer, ctx.staff)
     {:ok, _} = Companies.turn_off(ctx.staff, agent.id)
 
-    assert Chats.send_from_staff(scope(agent), chat.id, text("Hi")) == {:error, :not_allowed}
+    assert Chats.send_from_staff(scope(agent), chat, text("Hi")) == {:error, :not_allowed}
   end
 
   test "waiting starts with the first unanswered message and ends with a reply", ctx do
-    chat = chat_fixture(ctx.customer, ctx.staff)
+    chat = taken_chat_fixture(ctx.customer, ctx.staff)
     {:ok, first} = Chats.get_chat(ctx.staff, chat.id)
     {:ok, _} = Chats.send_from_customer(ctx.customer, text("Anyone there?"))
     {:ok, second} = Chats.get_chat(ctx.staff, chat.id)
     assert first.waiting_since && second.waiting_since == first.waiting_since
 
-    {:ok, _} = Chats.send_from_staff(ctx.staff, chat.id, text("Yes"))
+    {:ok, _} = Chats.send_from_staff(ctx.staff, chat, text("Yes"))
     assert {:ok, %{waiting_since: nil}} = Chats.get_chat(ctx.staff, chat.id)
   end
 
@@ -125,7 +127,8 @@ defmodule Wicketdesk.ChatsTest do
         chat_fixture(customer_fixture(ctx.owner.company), ctx.staff, "Hello", name)
       end
 
-    {:ok, _} = Chats.send_from_staff(ctx.staff, answered.id, text("Hi"))
+    {:ok, answered} = Assignments.take(ctx.staff, answered)
+    {:ok, _} = Chats.send_from_staff(ctx.staff, answered, text("Hi"))
 
     chats = Chats.list_chats(ctx.staff)
     assert Enum.map(chats, & &1.id) == [long.id, short.id, answered.id]
@@ -165,8 +168,8 @@ defmodule Wicketdesk.ChatsTest do
 
     log =
       ExUnit.CaptureLog.capture_log(fn ->
-        chat = chat_fixture(ctx.customer, ctx.staff, "my secret order")
-        {:ok, _} = Chats.send_from_staff(ctx.staff, chat.id, text("my secret reply"))
+        chat = taken_chat_fixture(ctx.customer, ctx.staff, "my secret order")
+        {:ok, _} = Chats.send_from_staff(ctx.staff, chat, text("my secret reply"))
       end)
 
     assert log =~ "chats"

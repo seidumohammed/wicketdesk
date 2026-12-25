@@ -15,9 +15,10 @@ defmodule Wicketdesk.Chats do
   import Ecto.Query
 
   alias Wicketdesk.Accounts.{Scope, User}
+  alias Wicketdesk.Assignments
   alias Wicketdesk.Chats.{Chat, Customer, Message}
   alias Wicketdesk.Companies.Company
-  alias Wicketdesk.{Demo, Limits, Repo, Token}
+  alias Wicketdesk.{Repo, Token}
 
   @page 200
   @inbox_limit 100
@@ -39,9 +40,9 @@ defmodule Wicketdesk.Chats do
   @doc "Identifies a customer by the company's chat key and their private token."
   def identify_customer(key, token) when is_binary(key) and is_binary(token) do
     with true <- Token.valid?(token),
-         %Company{id: id} = company <- get_company_by_chat_key(key) do
+         %Company{id: id} <- get_company_by_chat_key(key) do
       hash = Token.fingerprint(token)
-      {:ok, %Customer{company_id: id, token_hash: hash, demo?: Demo.demo?(company)}}
+      {:ok, %Customer{company_id: id, token_hash: hash}}
     else
       _ -> :error
     end
@@ -55,8 +56,8 @@ defmodule Wicketdesk.Chats do
   Follows one chat. Subscribe before reading messages, so that nothing can
   arrive unseen between the two.
 
-  Sends `{:message, message}` and `{:typing, who}`. A customer can follow
-  their chat before it exists.
+  Sends `{:message, message}`, `{:typing, who}` and `{:holder, holder}`, which
+  says who has the chat now. A customer can follow their chat before it exists.
   """
   def subscribe(chat_or_customer) do
     Phoenix.PubSub.subscribe(Wicketdesk.PubSub, chat_topic(chat_or_customer))
@@ -86,24 +87,32 @@ defmodule Wicketdesk.Chats do
 
   ## Reading, for staff
 
-  @doc "Chats waiting for an answer first, longest wait at the top."
-  def list_chats(%Scope{company: company}) do
+  @doc """
+  The queue first, then the caller's chats, then everyone else's, then closed
+  ones. The list is cut at the end, so the first two are the last to be lost.
+  In each part, the longest wait for an answer is at the top.
+  """
+  def list_chats(%Scope{company: company, user: user}) do
     Repo.all(
       from c in Chat,
         join: m in Message,
         on: m.chat_id == c.id and m.seq == c.last_seq,
         where: c.company_id == ^company.id,
         order_by: [
+          desc: c.status == :queued,
+          desc: coalesce(c.agent_id == ^user.id, false),
+          desc: c.status == :assigned,
           asc_nulls_last: c.waiting_since,
           desc: c.last_message_at,
           desc: c.id
         ],
         limit: @inbox_limit,
+        preload: :agent,
         select_merge: %{preview: fragment("left(?, ?)", m.body, @preview_length)}
     )
   end
 
-  @doc "Sorts chats the same way as `list_chats/1`."
+  @doc "Sorts one part of the list the same way as `list_chats/1`."
   def sort_chats(chats) do
     {waiting, answered} = Enum.split_with(chats, & &1.waiting_since)
 
@@ -114,7 +123,7 @@ defmodule Wicketdesk.Chats do
   def get_chat(%Scope{company: company}, id) do
     with {:ok, id} when id in 1..@max_id <- Ecto.Type.cast(:id, id),
          %Chat{} = chat <- Repo.get_by(Chat, id: id, company_id: company.id) do
-      {:ok, chat}
+      {:ok, Repo.preload(chat, :agent)}
     else
       _ -> {:error, :not_found}
     end
@@ -181,6 +190,14 @@ defmodule Wicketdesk.Chats do
     Repo.exists?(from c in Chat, where: c.company_id == ^company_id and c.token_hash == ^hash)
   end
 
+  @doc "Who has the customer's chat, or nil before their first message."
+  def customer_holder(%Customer{company_id: company_id, token_hash: hash}) do
+    chat = Repo.get_by(Chat, company_id: company_id, token_hash: hash)
+    if chat, do: chat |> Repo.preload(:agent) |> holder()
+  end
+
+  defp holder(chat), do: Map.take(chat, [:version, :status, :agent])
+
   ## Sending
 
   @doc """
@@ -190,38 +207,45 @@ defmodule Wicketdesk.Chats do
   def send_from_customer(%Customer{} = customer, attrs) do
     message = %Message{company_id: customer.company_id, sender: :customer}
 
-    with :ok <- check_demo_size(customer.demo?, customer.company_id) do
-      save(message, attrs, fn -> find_or_create_chat(customer, attrs) end)
-    end
+    save(message, attrs, fn -> find_or_create_chat(customer, attrs) end)
   end
 
-  @doc "Saves a reply from a member of staff."
-  def send_from_staff(%Scope{company: company, user: user}, chat_id, attrs) do
+  @doc """
+  Saves a reply from the person who has the chat.
+
+  `seen` is the chat as their screen shows it. If it has moved since, the
+  answer is `{:error, :moved}` and nothing is sent.
+  """
+  def send_from_staff(%Scope{company: company, user: user}, %Chat{} = seen, attrs) do
     message = %Message{company_id: company.id, sender: :staff, user_id: user.id}
 
-    with :ok <- check_demo_size(Demo.demo?(company), company.id) do
-      save(message, attrs, fn ->
-        with {:ok, chat} <- lock_chat(id: chat_id, company_id: company.id),
-             :ok <- check_active(user) do
-          {:ok, chat}
-        end
-      end)
+    find_chat = fn ->
+      with {:ok, chat} <- lock_chat(id: seen.id, company_id: company.id),
+           :ok <- check_active(user) do
+        {:ok, chat}
+      end
     end
+
+    still_theirs = fn chat ->
+      if chat.agent_id == user.id and chat.version == seen.version,
+        do: :ok,
+        else: {:error, :moved}
+    end
+
+    save(message, attrs, find_chat, still_theirs)
   end
 
-  # A public demo must not be able to fill the database.
-  defp check_demo_size(false, _company_id), do: :ok
-  defp check_demo_size(true, company_id), do: Limits.hit(:demo_message, company_id)
-
-  defp save(message, attrs, find_chat) do
+  defp save(message, attrs, find_chat, allowed \\ fn _chat -> :ok end) do
     changeset = Message.changeset(message, attrs)
 
     result =
       Repo.transact(fn ->
         with {:ok, _} <- Ecto.Changeset.apply_action(changeset, :insert),
              {:ok, chat} <- find_chat.() do
+          # A repeat of a saved message gets its answer even if the chat has
+          # moved since.
           case find_earlier_copy(chat, changeset) do
-            nil -> add(chat, changeset)
+            nil -> with :ok <- allowed.(chat), do: add(chat, changeset)
             earlier -> {:ok, {chat, earlier}}
           end
         end
@@ -239,7 +263,21 @@ defmodule Wicketdesk.Chats do
 
   defp announce_chat(chat, message) do
     preview = String.slice(message.body, 0, @preview_length)
-    broadcast(inbox_topic(chat.company_id), {:chat, %{chat | preview: preview}})
+    announce_move(%{chat | preview: preview})
+
+    if chat.status == :queued, do: Assignments.Router.notify(chat.company_id)
+  end
+
+  @doc """
+  Tells staff and the customer how a chat stands now, and returns it.
+
+  `preview` is nil if only the holder changed.
+  """
+  def announce_move(chat) do
+    chat = Repo.preload(chat, :agent, force: true)
+    broadcast(inbox_topic(chat.company_id), {:chat, chat})
+    broadcast(chat_topic(chat), {:holder, holder(chat)})
+    chat
   end
 
   defp find_earlier_copy(chat, changeset) do
@@ -269,10 +307,25 @@ defmodule Wicketdesk.Chats do
              last_message_at: message.inserted_at,
              waiting_since: waiting_since(chat, message)
            )
-           |> Repo.update() do
+           |> join_queue(chat, message) do
       {:ok, {chat, message}}
     end
   end
+
+  # A first message, or one in a closed chat, puts the customer in the queue.
+  defp join_queue(changeset, %{version: version, status: status}, %{sender: :customer} = message)
+       when version == 0 or status == :closed do
+    changeset
+    |> Ecto.Changeset.change(
+      status: :queued,
+      queued_at: message.inserted_at,
+      version: version + 1
+    )
+    |> Repo.update()
+    |> Assignments.record(:queued)
+  end
+
+  defp join_queue(changeset, _chat, _message), do: Repo.update(changeset)
 
   defp waiting_since(_chat, %{sender: :staff}), do: nil
   defp waiting_since(chat, message), do: chat.waiting_since || message.inserted_at
@@ -281,7 +334,7 @@ defmodule Wicketdesk.Chats do
     key = [company_id: customer.company_id, token_hash: customer.token_hash]
 
     with {:error, :not_found} <- lock_chat(key),
-         new = Chat.changeset(struct!(Chat, key), attrs),
+         new = Chat.changeset(struct!(Chat, [queued_at: DateTime.utc_now()] ++ key), attrs),
          # Two tabs may start the same chat at once. The second one waits here,
          # adds nothing, and then finds the first one's chat.
          {:ok, _} <-
@@ -293,7 +346,8 @@ defmodule Wicketdesk.Chats do
     end
   end
 
-  defp lock_chat(key) do
+  @doc "Locks a chat until the transaction ends."
+  def lock_chat(key) do
     case Repo.one(from c in Chat, where: ^key, lock: "FOR NO KEY UPDATE") do
       nil -> {:error, :not_found}
       chat -> {:ok, chat}

@@ -7,13 +7,13 @@ Render runs the app and Neon holds the database. Both have a free plan. Steps ma
 1. **Database (you).** In Neon, create a project called `wicketdesk` in Frankfurt with PostgreSQL 16 or later. In the connection window, turn off "Connection pooling", then copy the address. Its host name must not contain `-pooler`.
 2. **App (you).** In Render, choose New, then Blueprint, and pick the `wicketdesk` repository. Render reads `render.yaml` and asks for `DATABASE_URL`. Paste the Neon address there.
 
-The first start creates the tables. No sample accounts are loaded, because visitors use the private demo.
+The first start creates the tables. No sample accounts are loaded, because companies sign up for their own.
 
 ## Check the live app
 
 - `/health` answers `ok`.
-- "Try the demo" opens the shop and the inbox, and a message goes both ways.
-- `/register` returns to the home page.
+- "Create your desk" makes a company and opens its inbox.
+- A message from its chat page reaches the inbox, and the reply comes back.
 - The browser console shows no errors.
 
 ## Set the visitor's address
@@ -30,6 +30,7 @@ Render may not offer Elixir 1.20.5 or Erlang 29.1. The build log says so. The ap
 
 ## Good to know
 
-- The free server sleeps after 15 minutes without visitors. The next visitor waits about a minute. Demo pages disconnect after 10 quiet minutes so that it can sleep.
+- The free server sleeps after 15 minutes without visitors. The next visitor waits about a minute. An open inbox or chat keeps it awake.
 - Render's free hours are shared by every free service in the account.
-- If registration is opened, first measure how long a password check takes on the small server.
+- Time a sign-in. A password check is slow on purpose and may take several seconds on the small server.
+- To stop new companies from signing up, set `OPEN_REGISTRATION` to `false`.

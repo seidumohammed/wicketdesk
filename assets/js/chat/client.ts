@@ -19,6 +19,13 @@ interface Page {
   more: boolean
 }
 
+// Who has the chat. The version goes up each time it moves.
+export interface Holder {
+  version: number
+  status: "queued" | "assigned" | "closed"
+  name: string | null
+}
+
 interface Refusal {
   reason: string
   seconds?: number
@@ -46,6 +53,7 @@ export class ChatClient {
   // The server asked us to slow down. Messages wait and then go out.
   waiting = false
   typingName: string | null = null
+  holder: Holder | null = null
 
   private readonly channel: Channel
   private readonly options: Options
@@ -72,7 +80,10 @@ export class ChatClient {
       this.receive([message])
     })
     this.channel.on("typing", ({name}: {name: string}) => this.showTyping(name))
-    this.channel.on("ended", () => this.refuse())
+    this.channel.on("holder", (holder: Holder) => {
+      this.setHolder(holder)
+      this.options.onChange()
+    })
     this.channel.onError(() => this.disconnected())
     this.channel.onClose(() => this.disconnected())
   }
@@ -82,9 +93,10 @@ export class ChatClient {
     // Phoenix calls this again after every successful rejoin.
     this.channel
       .join(this.options.timeoutMs)
-      .receive("ok", (page: Page) => {
+      .receive("ok", (page: Page & {holder: Holder | null}) => {
         this.forgetConnection()
         this.connected = true
+        this.setHolder(page.holder)
         this.receive(page.messages)
         if (page.more) this.catchUp()
         this.sendNext()
@@ -95,6 +107,11 @@ export class ChatClient {
         if (reason !== "not_found" && reason !== "bad_request") return
         this.refuse()
       })
+  }
+
+  // News can arrive before the answer to joining, which is then older.
+  private setHolder(holder: Holder | null): void {
+    if (holder && holder.version >= (this.holder?.version ?? 0)) this.holder = holder
   }
 
   private refuse(): void {

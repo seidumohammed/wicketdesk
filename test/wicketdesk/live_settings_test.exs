@@ -30,8 +30,13 @@ defmodule Wicketdesk.LiveSettingsTest do
     refute address[:channel_binding]
     refute address[:sslmode]
 
-    refute settings[:registration_open]
+    assert settings[:registration_open]
     assert settings[:address_header] == nil
+  end
+
+  test "new sign-ups can be stopped" do
+    env = %{"DATABASE_URL" => @neon, "SECRET_KEY_BASE" => @secret, "PHX_HOST" => "desk.example"}
+    refute settings(Map.put(env, "OPEN_REGISTRATION", "false"))[:registration_open]
   end
 
   test "a secret from Render is long enough for sign-in cookies" do

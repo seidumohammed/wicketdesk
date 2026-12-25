@@ -77,7 +77,7 @@ jobs:
           done
           ask() { curl -sf -H "Host: desk.example" -H "X-Forwarded-Proto: https" "http://127.0.0.1:8070$1"; }
           ask / > home.html
-          grep -q "Try the demo" home.html
+          grep -q "Create your desk" home.html
           ask /assets/js/widget.js > /dev/null
       - if: failure()
         run: cat server.log

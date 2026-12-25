@@ -2,7 +2,7 @@
 
 A live support desk, built with Elixir and Phoenix. A company adds a chat box to its website and answers customers from a shared inbox.
 
-**Status:** stage 3 of 8 is built but not live yet. Customers and staff can chat, on a chat page or in a chat box on the company's own website. [PLAN.md](PLAN.md) lists every stage and the rules each one follows.
+**Status:** stages 1 to 4 of 8 are built. Any company can sign up, chat with customers on a chat page or in a chat box on its own website, and share the chats out among its staff. [PLAN.md](PLAN.md) lists every stage and the rules each one follows.
 
 **Built with:** Elixir 1.20, Phoenix 1.8, LiveView 1.2, PostgreSQL 16, TypeScript, Tailwind CSS 4.
 
@@ -25,10 +25,15 @@ A live support desk, built with Elixir and Phoenix. A company adds a chat box to
 - A count of new replies while it is closed, and it stays open from page to page
 - Fills the screen on phones, closes with Escape
 
-**Demo**
+**Sharing out the work**
 
-- One click gives a visitor a private copy: a made-up shop and its inbox, side by side
-- No account and no email address. The copy is deleted after an hour, or at once with "End demo"
+- A new customer goes to someone who is online and has room, starting with whoever has the fewest chats
+- When everyone is full, customers wait in a queue that shows how long each has waited
+- Staff can take a chat by hand, from the queue or from a colleague
+- Only the person who has a chat can reply. If they lose it while typing, their text stays on screen
+- Each person can stop new chats, and the company sets how many one person may have
+- Customers see who they are chatting with, or that they are waiting
+- A closed chat opens again when the customer writes
 
 **Companies and staff**
 
@@ -67,7 +72,7 @@ A live support desk, built with Elixir and Phoenix. A company adds a chat box to
 | The browser never says which chat it wants | The server works it out from the token, so there is no chat ID to guess |
 | Message text is kept out of the logs | Logs are read by more people than chats should be |
 
-### Chat box, limits and demo
+### Chat box and limits
 
 | Decision | Reason |
 |---|---|
@@ -81,8 +86,20 @@ A live support desk, built with Elixir and Phoenix. A company adds a chat box to
 | New chats are counted by internet address | A new customer token costs nothing to make |
 | A browser that is too fast is told how long to wait | The message stays on screen and goes out later |
 | Only `http` and `https` addresses become links | Other kinds can run code |
-| Demo copies have a time limit, a size limit and a maximum number | A public demo must not fill the database |
-| An idle demo page disconnects | Otherwise one forgotten tab keeps a free server awake |
+
+### Sharing out the work
+
+| Decision | Reason |
+|---|---|
+| Every move locks the chat, then the person who gets it, always in that order | Two people who want one chat go one after the other, and two moves can never wait for each other |
+| Each move raises the chat's version, and a request with an old version is refused | Someone acting on an old page cannot undo a newer move |
+| The limit is counted while the person is locked | Two chats arriving together cannot both take the last place |
+| One small process for each active company hands out its chats | It remembers nothing and reads the queue again after a crash, so no customer is lost |
+| That process only suggests. The database rules check again | Two of them at once would still be safe |
+| It acts when something happens and never checks on a timer | A quiet company costs nothing |
+| Who is online comes from open pages and is never saved | It is a hint for choosing, not a permission |
+| The database refuses a chat that is both waiting and held | The rule holds even if the code is wrong |
+| A chat keeps its first place if it goes back to the queue | Nobody waits twice |
 
 ## Run it on Windows
 
@@ -129,19 +146,20 @@ Live at [wicketdesk.onrender.com](https://wicketdesk.onrender.com). The free ser
 | `SECRET_KEY_BASE` | Protects sign-ins. Render makes one |
 | `PHX_HOST` | Only for a domain of your own |
 | `CLIENT_ADDRESS_HEADER` | The header that holds the visitor's address. See below |
-| `OPEN_REGISTRATION` | `true` lets anyone create a company. Off by default, so the public demo collects no personal details |
+| `OPEN_REGISTRATION` | `false` stops new companies from signing up |
 | `DATABASE_SSL` | `false` only for a database on the same computer |
 
 The GitHub checks build and start this version on Linux with the same scripts.
 
 ## Known limits
 
-- Chats cannot be closed or assigned yet. Any staff member can answer any chat. Both are planned for stage 4.
-- Limits are for one server and start again when it restarts.
+- If someone goes offline, their chats stay with them until a colleague takes them. Handing over by itself is stage 5.
+- Limits are for one server and start again when it restarts. On the live site all visitors share them until `CLIENT_ADDRESS_HEADER` is set.
 - The chat box needs a browser from 2023 or later.
 - Customers need a browser that allows WebSockets.
 - A customer who clears their browser data starts a new chat.
-- The inbox shows the first 100 chats.
+- The inbox shows up to 100 chats, the queue first.
+- A company cannot delete or download its data on its own yet.
 - There is no "forgot password" page, because no email is sent.
 - Creating a company reveals whether an email address already has an account.
 

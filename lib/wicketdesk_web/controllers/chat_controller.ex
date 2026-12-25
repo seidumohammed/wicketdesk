@@ -5,7 +5,7 @@ defmodule WicketdeskWeb.ChatController do
   """
   use WicketdeskWeb, :controller
 
-  alias Wicketdesk.{Chats, Demo}
+  alias Wicketdesk.Chats
 
   def show(conn, params), do: show_chat(conn, params, false)
 
@@ -20,7 +20,6 @@ defmodule WicketdeskWeb.ChatController do
       |> render(:show,
         company: company,
         framed?: framed?,
-        demo?: Demo.demo?(company),
         page_title: "Chat with #{company.name}"
       )
     else

@@ -2,23 +2,22 @@
   <div class="hero">
     <h1>One customer.<br />One person answering.</h1>
     <p>
-      Wicketdesk is a live support desk being built in stages. Customers and staff can chat
-      today, on a chat page or in a chat box on the company's own website.
+      Wicketdesk is live chat for your website. Each customer goes to someone on your team who has
+      time for them, and everyone else can see who is waiting.
     </p>
     <div class="flex flex-wrap gap-3">
-      <.form for={%{}} action={~p"/demo"}>
-        <.button variant="primary">Try the demo</.button>
-      </.form>
-      <.button :if={@registration_open?} href={~p"/register"}>Create a company</.button>
+      <.button :if={@registration_open?} variant="primary" href={~p"/register"}>
+        Create your desk
+      </.button>
       <.button href={~p"/sign-in"}>Sign in</.button>
     </div>
-    <p class="quiet">
-      The demo makes a private copy just for you. It needs no account and is deleted after an hour.
+    <p :if={@registration_open?} class="quiet">
+      Create a company, copy your chat link or add the chat box to your site, then invite your team.
     </p>
   </div>
 
   <figure class="counter">
-    <figcaption>How the queue will look, with made-up customers</figcaption>
+    <figcaption>An example queue</figcaption>
     <ol>
       <li><span>Ama</span><b>0:42</b></li>
       <li><span>Leo</span><b>1:15</b></li>

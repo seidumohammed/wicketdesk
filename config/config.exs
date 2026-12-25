@@ -22,13 +22,7 @@ config :wicketdesk, :limits,
   chat_event: {120, 60},
   chat_message: {20, 60},
   chat_message_address: {200, 60},
-  new_chat: {20, 3600},
-  demo: {5, 3600},
-  demo_message: {200, 3600},
-  demo_customer: {20, 3600}
-
-# Demo copies that may exist at once, and how long each one lasts.
-config :wicketdesk, :demo, %{most: 20, minutes: 60}
+  new_chat: {20, 3600}
 
 config :wicketdesk, :registration_open, true
 

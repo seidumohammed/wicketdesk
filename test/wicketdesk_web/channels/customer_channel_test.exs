@@ -4,6 +4,7 @@ defmodule WicketdeskWeb.CustomerChannelTest do
   import Phoenix.ChannelTest
   import Wicketdesk.ChatsFixtures
 
+  alias Wicketdesk.Assignments
   alias Wicketdesk.Chats
   alias Wicketdesk.Chats.Customer
   alias Wicketdesk.Token
@@ -45,9 +46,9 @@ defmodule WicketdeskWeb.CustomerChannelTest do
   end
 
   test "replies arrive live with a first name and no other staff details", ctx do
-    chat = chat_fixture(ctx.customer, ctx.staff)
+    chat = taken_chat_fixture(ctx.customer, ctx.staff)
     {:ok, _, _socket} = open(ctx)
-    {:ok, _} = Chats.send_from_staff(ctx.staff, chat.id, text("Hi Rae"))
+    {:ok, _} = Chats.send_from_staff(ctx.staff, chat, text("Hi Rae"))
 
     assert_push "message", %{seq: 2, sender: :staff} = reply
     assert reply.name == "Olive"
@@ -55,8 +56,8 @@ defmodule WicketdeskWeb.CustomerChannelTest do
   end
 
   test "coming back brings only what was missed", ctx do
-    chat = chat_fixture(ctx.customer, ctx.staff)
-    {:ok, _} = Chats.send_from_staff(ctx.staff, chat.id, text("While you were away"))
+    chat = taken_chat_fixture(ctx.customer, ctx.staff)
+    {:ok, _} = Chats.send_from_staff(ctx.staff, chat, text("While you were away"))
 
     assert {:ok, %{messages: [%{seq: 2, body: "While you were away"}]}, socket} = open(ctx, 1)
 
@@ -71,11 +72,11 @@ defmodule WicketdeskWeb.CustomerChannelTest do
   end
 
   test "another token sees none of it", ctx do
-    chat = chat_fixture(ctx.customer, ctx.staff)
+    chat = taken_chat_fixture(ctx.customer, ctx.staff)
     {other, _} = Token.new()
     assert {:ok, %{messages: []}, _socket} = open(ctx, 0, other)
 
-    {:ok, _} = Chats.send_from_staff(ctx.staff, chat.id, text("Private"))
+    {:ok, _} = Chats.send_from_staff(ctx.staff, chat, text("Private"))
     refute_push "message", _
   end
 
@@ -100,15 +101,20 @@ defmodule WicketdeskWeb.CustomerChannelTest do
     refute_push "typing", _
   end
 
-  test "the chat ends when its demo is deleted" do
-    {:ok, owner} = Wicketdesk.Demo.start()
-    {token, _} = Token.new()
+  test "a customer always knows whether someone has their chat", ctx do
+    {:ok, %{holder: nil}, socket} = open(ctx)
+    ref = push(socket, "send", message("Hello"))
+    assert_reply ref, :ok, _
+    assert_push "holder", %{status: :queued, name: nil, version: 1}
 
-    {:ok, _, socket} = open(%{owner: owner, token: token})
-    Process.unlink(socket.channel_pid)
-    Wicketdesk.Demo.remove(owner.company_id)
-    assert_push "ended", %{}
-    assert {:error, %{reason: "not_found"}} = open(%{owner: owner, token: token})
+    [chat] = Chats.list_chats(ctx.staff)
+    {:ok, chat} = Assignments.take(ctx.staff, chat)
+    assert_push "holder", %{status: :assigned, version: 2} = holder
+    assert holder == %{status: :assigned, version: 2, name: "Olive"}
+
+    {:ok, _} = Assignments.close(ctx.staff, chat)
+    assert_push "holder", %{status: :closed, name: nil}
+    assert {:ok, %{holder: %{status: :closed, version: 3}}, _} = open(ctx)
   end
 
   test "bad requests are refused and do not end the chat", ctx do

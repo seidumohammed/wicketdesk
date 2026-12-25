@@ -21,6 +21,7 @@ defmodule WicketdeskWeb.UnreliableLineTest do
 
   alias Ecto.Adapters.SQL.Sandbox
 
+  alias Wicketdesk.Assignments
   alias Wicketdesk.Chats
   alias Wicketdesk.Chats.Chat
   alias Wicketdesk.Companies.Company
@@ -61,6 +62,7 @@ defmodule WicketdeskWeb.UnreliableLineTest do
 
     customer = Task.async(fn -> System.cmd("node", args) end)
     chat = wait_for_chat(owner)
+    {:ok, chat} = Assignments.take(scope(owner), chat)
     view = answer(conn, chat)
 
     assert {json, 0} = Task.await(customer, 60_000)

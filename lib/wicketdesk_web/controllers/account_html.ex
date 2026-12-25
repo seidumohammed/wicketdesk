@@ -8,10 +8,7 @@ defmodule WicketdeskWeb.AccountHTML do
         Your account
         <:subtitle>{@current_scope.user.name}, {@current_scope.user.email}</:subtitle>
       </.header>
-      <section :if={Wicketdesk.Demo.demo?(@current_scope.company)} class="panel max-w-md">
-        <p>This is a demo account. It has no password.</p>
-      </section>
-      <section :if={not Wicketdesk.Demo.demo?(@current_scope.company)} class="panel max-w-md">
+      <section class="panel max-w-md">
         <h2>Change password</h2>
         <.form for={@form} action={~p"/account"} method="put" class="stack">
           <input

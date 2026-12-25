@@ -15,14 +15,14 @@ defmodule Wicketdesk.ChatsRaceTest do
       with_company(fn owner ->
         staff = scope(owner)
         customer = customer_fixture(owner.company)
-        chat = outside_sandbox(fn -> chat_fixture(customer, staff) end)
+        chat = outside_sandbox(fn -> taken_chat_fixture(customer, staff) end)
 
         results =
           at_the_same_time(
             for i <- 1..4,
                 fun <- [
                   fn -> Chats.send_from_customer(customer, text("c#{i}")) end,
-                  fn -> Chats.send_from_staff(staff, chat.id, text("s#{i}")) end
+                  fn -> Chats.send_from_staff(staff, chat, text("s#{i}")) end
                 ],
                 do: fun
           )

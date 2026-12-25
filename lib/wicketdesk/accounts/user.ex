@@ -13,6 +13,8 @@ defmodule Wicketdesk.Accounts.User do
     field :password, :string, virtual: true, redact: true
     field :hashed_password, :string, redact: true
     field :deactivated_at, :utc_datetime
+    field :accepting_chats, :boolean, default: true
+    field :last_assigned_at, :utc_datetime_usec
     belongs_to :company, Wicketdesk.Companies.Company
 
     timestamps(type: :utc_datetime)
@@ -36,12 +38,6 @@ defmodule Wicketdesk.Accounts.User do
     |> unique_constraint(:email, message: "already has an account")
     |> password_changeset(attrs, opts)
   end
-
-  # Not a real hash, so no password matches it.
-  @no_password "none"
-
-  @doc "Stored for demo accounts, which nobody can sign in to with a password."
-  def no_password, do: @no_password
 
   @doc "Shared with invitations, so both accept the same addresses."
   def validate_email(changeset) do
@@ -82,7 +78,7 @@ defmodule Wicketdesk.Accounts.User do
   reveal whether an email address has an account.
   """
   def valid_password?(%__MODULE__{hashed_password: hash}, password)
-      when is_binary(hash) and hash != @no_password and byte_size(password) > 0 do
+      when is_binary(hash) and byte_size(password) > 0 do
     Password.valid?(password, hash)
   end
 

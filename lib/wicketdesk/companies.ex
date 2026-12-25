@@ -12,19 +12,20 @@ defmodule Wicketdesk.Companies do
   alias Wicketdesk.Accounts
   alias Wicketdesk.Accounts.{Roles, Scope, User}
   alias Wicketdesk.Companies.{Company, Invitation, Website}
-  alias Wicketdesk.{Demo, Repo, Token}
+  alias Wicketdesk.{Assignments, Repo, Token}
 
   @invitation_days 7
   @most_websites 10
 
   ## Live updates
 
-  def subscribe(%Scope{company: company}) do
-    Phoenix.PubSub.subscribe(Wicketdesk.PubSub, topic(company.id))
-  end
+  def subscribe(%Scope{company: company}), do: subscribe(company.id)
 
-  # Only sent after the database has saved the change.
-  defp announce(company_id) do
+  def subscribe(company_id),
+    do: Phoenix.PubSub.subscribe(Wicketdesk.PubSub, topic(company_id))
+
+  @doc "Call this only after the database has saved the change."
+  def announce(company_id) do
     Phoenix.PubSub.broadcast(Wicketdesk.PubSub, topic(company_id), :company_changed)
   end
 
@@ -137,7 +138,18 @@ defmodule Wicketdesk.Companies do
       end
       |> keep_an_owner(target)
     end)
+    |> release_chats()
   end
+
+  # Their customers go back to the queue. If the server stops right here, the
+  # router does it the next time it looks.
+  defp release_chats({:ok, user} = result) do
+    Assignments.release_departed(user.company_id)
+    Assignments.Router.notify(user.company_id)
+    result
+  end
+
+  defp release_chats(error), do: error
 
   def turn_on(%Scope{} = scope, user_id) do
     update_staff(scope, user_id, fn actor, target ->
@@ -217,11 +229,6 @@ defmodule Wicketdesk.Companies do
   Inviting the same address again replaces the earlier link.
   """
   def invite(%Scope{} = scope, attrs) do
-    # A demo never asks for anyone's email address.
-    if Demo.demo?(scope.company), do: {:error, :demo}, else: do_invite(scope, attrs)
-  end
-
-  defp do_invite(scope, attrs) do
     {token, token_hash} = Token.new()
 
     result =

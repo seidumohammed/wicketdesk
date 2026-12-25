@@ -1,10 +1,10 @@
 # Wicketdesk: live support chat
 
-Status: stages 1 to 3 of 8 are built. Stage 3 is not live yet. The other stages are planned. How to run it is in the [README](README.md).
+Status: stages 1 to 4 of 8 are built. The other stages are planned. How to run it is in the [README](README.md).
 
 Wicketdesk lets a company add a chat box to its website and answer customers from a shared inbox. A chat goes to one available agent. If that agent disconnects, the chat is passed on once, with every message still there.
 
-Several companies use the same system, and each sees only its own chats. All companies, people and messages in this project are made up.
+Several companies use the same system, and each sees only its own chats. The sample companies, people and messages are made up. The live version is open to real companies.
 
 ## Who uses it
 
@@ -95,12 +95,12 @@ Each stage ends with passing tests, a browser check at desktop and phone size, a
 |---|---|---|---|
 | 1. Foundations | Sign-in, companies, staff roles, sample data, one command for all checks | Two companies can sign in and neither can see the other | Phoenix basics, data separation |
 | 2. A chat that keeps its messages | Customer page and agent inbox, message numbers, reconnecting, typing signs | Both sides chat, lose connection and lose nothing | Channels, LiveView, message ordering |
-| 3. Chat box and go live | Chat box for other sites, approved websites, limits, private demo companies, first live version | A separate made-up shop page can chat with the inbox | Embedding safely, deployment |
+| 3. Chat box and go live | Chat box for other sites, approved websites, limits, first live version | A separate made-up shop page can chat with the inbox | Embedding safely, deployment |
 | 4. Sharing out the work | Who is online, chat limits, queue, automatic assignment, taking a chat by hand | Many agents compete for one chat and one wins | Presence, supervised processes, locking |
 | 5. Handover and recovery | 30 second deadline, handover, crash and restart recovery, a test with two servers | An agent disappears and the chat moves once | Failure handling |
 | 6. Daily tools | Private notes, saved replies, passing a chat on, tags, search, opening hours, leaving a message when closed | An agent can finish a normal day's work | Product design, PostgreSQL search |
 | 7. Manager area | Live queue view, waiting and reply times, staff activity log, CSV download | The figures match a separate check against the raw messages | Reporting in SQL, permissions |
-| 8. Proof and finish | Load test, accessibility check, security check, finished demo, case study | The results are published, including what failed | Running a finished product |
+| 8. Proof and finish | Load test, accessibility check, security check, what real companies still need, case study | The results are published, including what failed | Running a finished product |
 
 The project goes live after stage 3, so there is something to show early.
 
@@ -118,23 +118,25 @@ The project goes live after stage 3, so there is something to show early.
 - Message text and customer tokens never appear in logs.
 - Elixir code is formatted with `mix format`, and compiler warnings count as errors.
 
-## Public demo
+## Real companies
 
-The visitor sees a made-up shop on one side and the support inbox on the other, and can play both parts.
+Stage 3 had a private demo for each visitor. It was removed in stage 4, because the project is now a product that companies sign up for.
 
-- **Each visitor gets a private copy** of the demo company. It is removed after an hour, so visitors never see each other's typing.
-- **"Disconnect this agent"** starts a real handover to a simulated agent, with the countdown on screen.
-- **"Crash the router"** stops that visitor's router and shows it recover. It cannot affect anyone else.
-- **Simulated customers** send prepared messages. The page says clearly that they are simulated.
-- The number of demo copies, messages and new chats is limited. No email is sent and no contact details are requested.
+Still needed before asking companies to depend on it, planned for stage 8:
+
+- A way back in after a forgotten password, which needs an email service
+- Downloading and deleting a company's data, and deleting one customer's chat
+- A privacy page that says what is stored and for how long
+- Separate limits for each visitor on the live site
+- A paid server that does not sleep
 
 **Limits of free hosting**
 
-- The server sleeps after 15 minutes without traffic and takes about a minute to wake. The portfolio link should warn people about the wait.
-- An open chat keeps the server awake, because the browser regularly signals that it is still there. Render's 750 free hours a month are shared by all services in the account. The demo therefore disconnects after 10 quiet minutes and offers a "Reconnect" button.
+- The server sleeps after 15 minutes without traffic and takes about a minute to wake.
+- An open chat keeps the server awake, because the browser regularly signals that it is still there. Render's 750 free hours a month are shared by all services in the account. An inbox left open all day therefore uses them up faster.
 - Render may restart a free server at any time. The recovery rules above must cope with that.
 - The free plan runs one server only, so the two-server test is done locally.
-- The free database sleeps after 5 minutes. When nobody is using the demo, nothing may keep checking it.
+- The free database sleeps after 5 minutes. When nobody is using the app, nothing may keep checking it.
 
 ## Design
 
@@ -217,4 +219,4 @@ Two made-up companies: Bramble & Co, which sells houseplants, and Northlight Cyc
 
 ## To test early
 
-**Password checks on the free server.** One check takes about 1 second on the development computer. Render's free server has a tenth of a processor, so it could take much longer. The public demo needs no passwords, so this matters only if registration is opened there. Measure it first. If it is too slow, use the `bcrypt` library on the server.
+**Password checks on the free server.** One check took between 0.3 and 1 second on the development computer. Render's free server has a tenth of a processor, so it could take much longer. Registration is open there, so measure a sign-in on the live site. If it is too slow, use the `bcrypt` library on the server.

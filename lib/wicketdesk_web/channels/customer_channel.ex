@@ -11,7 +11,7 @@ defmodule WicketdeskWeb.CustomerChannel do
   use WicketdeskWeb, :channel
 
   alias Wicketdesk.Accounts.User
-  alias Wicketdesk.{Chats, Demo, Limits}
+  alias Wicketdesk.{Chats, Limits}
 
   @max_seq 2_147_483_647
 
@@ -22,8 +22,8 @@ defmodule WicketdeskWeb.CustomerChannel do
          {:ok, customer} <- Chats.identify_customer(key, token) do
       # Subscribe first, then read. The other way round could miss a message.
       Chats.subscribe(customer)
-      if customer.demo?, do: Demo.subscribe(customer.company_id)
-      {:ok, page_after(customer, seq), assign(socket, customer: customer, started?: false)}
+      page = Map.put(page_after(customer, seq), :holder, holder(Chats.customer_holder(customer)))
+      {:ok, page, assign(socket, customer: customer, started?: false)}
     else
       :error -> {:error, %{reason: "not_found"}}
       {:error, {:too_many, seconds}} -> {:error, too_many(seconds)}
@@ -89,6 +89,11 @@ defmodule WicketdeskWeb.CustomerChannel do
     {:noreply, socket}
   end
 
+  def handle_info({:holder, holder}, socket) do
+    push(socket, "holder", holder(holder))
+    {:noreply, socket}
+  end
+
   def handle_info({:typing, {:staff, user}}, socket) do
     push(socket, "typing", %{name: User.first_name(user)})
     {:noreply, socket}
@@ -96,15 +101,15 @@ defmodule WicketdeskWeb.CustomerChannel do
 
   def handle_info({:typing, :customer}, socket), do: {:noreply, socket}
 
-  def handle_info(:demo_ended, socket) do
-    push(socket, "ended", %{})
-    {:stop, :normal, socket}
-  end
-
   defp page_after(customer, seq) do
     messages = Chats.customer_messages(customer, seq)
     %{messages: Enum.map(messages, &to_json/1), more: length(messages) == Chats.page_size()}
   end
+
+  defp holder(nil), do: nil
+
+  defp holder(%{version: version, status: status, agent: agent}),
+    do: %{version: version, status: status, name: agent && User.first_name(agent)}
 
   # Only what a customer may see: a first name, never an email or a staff ID.
   defp to_json(message) do

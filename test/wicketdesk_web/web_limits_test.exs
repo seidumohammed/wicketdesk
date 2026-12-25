@@ -5,7 +5,6 @@ defmodule WicketdeskWeb.WebLimitsTest do
   import Phoenix.ChannelTest,
     only: [assert_reply: 3, socket: 3, subscribe_and_join: 3]
 
-  import Phoenix.LiveViewTest, except: [assert_reply: 2, assert_reply: 3]
   import Wicketdesk.LimitHelpers
 
   alias Wicketdesk.{Chats, Token}
@@ -38,17 +37,13 @@ defmodule WicketdeskWeb.WebLimitsTest do
     assert results == [200, 200, 429]
   end
 
-  test "sign-ups, password changes and demos are limited", %{conn: conn} do
+  test "sign-ups and password changes are limited", %{conn: conn} do
     set_limit(:register, {0, 86_400})
     assert conn |> post(~p"/register", %{}) |> redirected_to() == ~p"/register"
 
     set_limit(:password, {0, 86_400})
     signed_in = sign_in(conn, owner_fixture())
     assert signed_in |> put(~p"/account", %{"user" => %{}}) |> redirected_to() == ~p"/account"
-
-    set_limit(:demo, {0, 86_400})
-    assert conn |> post(~p"/demo") |> redirected_to() == ~p"/"
-    assert Wicketdesk.Repo.aggregate(Wicketdesk.Companies.Company, :count) >= 1
   end
 
   test "a closed server takes no sign-ups", %{conn: conn} do
@@ -125,16 +120,5 @@ defmodule WicketdeskWeb.WebLimitsTest do
 
     set_limit(:chat_open, {0, 86_400})
     assert {:error, %{reason: "too_many"}} = open(owner, "1")
-  end
-
-  test "a full demo keeps the reply that was not sent", %{conn: conn} do
-    {:ok, owner} = Wicketdesk.Demo.start()
-    [chat | _] = Chats.list_chats(scope(owner))
-    set_limit(:demo_message, {0, 86_400})
-
-    {:ok, view, _} = conn |> sign_in(owner) |> live(~p"/inbox/#{chat}")
-    html = view |> form("#reply-form-#{chat.id}", reply: %{body: "Hello"}) |> render_submit()
-    assert html =~ "This demo has reached its limit"
-    assert has_element?(view, "textarea", "Hello")
   end
 end

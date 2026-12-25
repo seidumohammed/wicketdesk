@@ -4,14 +4,16 @@ defmodule WicketdeskWeb.InboxLiveTest do
   import Phoenix.LiveViewTest
   import Wicketdesk.ChatsFixtures
 
+  alias Wicketdesk.Assignments
   alias Wicketdesk.Chats
   alias Wicketdesk.Chats.Message
+  alias Wicketdesk.Companies
 
   setup %{conn: conn} do
     owner = owner_fixture()
     agent = staff_fixture(owner.company, :agent, name: "Ari Agent")
     customer = customer_fixture(owner.company)
-    chat = chat_fixture(customer, scope(owner), "Where is my order?")
+    chat = taken_chat_fixture(customer, scope(agent), "Where is my order?")
     %{owner: owner, agent: agent, customer: customer, chat: chat, conn: sign_in(conn, agent)}
   end
 
@@ -171,6 +173,69 @@ defmodule WicketdeskWeb.InboxLiveTest do
     assert count(html, "message") == Chats.page_size() + 5
     assert view |> element("ol.messages li:first-child .bubble") |> render() =~ "Where is my"
     refute has_element?(view, "button", "Show earlier messages")
+  end
+
+  test "the queue shows who waits, and taking moves the customer", ctx do
+    {:ok, view, _html} = live(ctx.conn, ~p"/inbox")
+    refute has_element?(view, "#queue")
+
+    waiting = chat_fixture(customer_fixture(ctx.owner.company), scope(ctx.owner), "Hi", "Nia")
+    assert has_element?(view, "#queued-#{waiting.id}", "Nia")
+
+    view |> element("button", "Take the next one") |> render_click()
+    assert_patch(view, ~p"/inbox/#{waiting}")
+    refute has_element?(view, "#queue")
+    assert has_element?(view, "#chat-holder", "You have this chat")
+    assert has_element?(view, "#mine-title", "2/4")
+    assert has_element?(view, ".news", "Nia is yours")
+
+    view |> element("button", "Close chat") |> render_click()
+    assert has_element?(view, "#chat-holder", "Closed")
+    assert has_element?(view, "#mine-title", "1/4")
+    refute has_element?(view, form_id(waiting))
+  end
+
+  test "losing a chat while typing keeps the text and sends nothing", ctx do
+    {:ok, view, _html} = live(ctx.conn, ~p"/inbox/#{ctx.chat}")
+    view |> form(form_id(ctx.chat), reply: %{body: "Almost done"}) |> render_change()
+
+    {:ok, _} = Assignments.take(scope(ctx.owner), ctx.chat)
+    assert has_element?(view, "#chat-holder", "Olive")
+    assert has_element?(view, "textarea", "Almost done")
+    refute has_element?(view, "button", "Send")
+
+    # Pressing Enter just before the page changed.
+    assert reply(view, ctx.chat, "Almost done") =~ "Your text is still here."
+    assert has_element?(view, "textarea", "Almost done")
+    assert view |> render() |> count("from-staff") == 0
+  end
+
+  test "old news about a chat does not undo newer news", ctx do
+    {:ok, view, _html} = live(ctx.conn, ~p"/inbox/#{ctx.chat}")
+    {:ok, _} = Assignments.take(scope(ctx.owner), ctx.chat)
+    send(view.pid, {:chat, ctx.chat})
+    assert has_element?(view, "#chat-holder", "Olive")
+  end
+
+  test "someone with no room is told, and the limit follows the company", ctx do
+    waiting = chat_fixture(customer_fixture(ctx.owner.company), scope(ctx.owner), "Hi", "Nia")
+    {:ok, view, _html} = live(ctx.conn, ~p"/inbox/#{waiting}")
+
+    {:ok, _} = Companies.update_company(scope(ctx.owner), %{"chat_limit" => "1"})
+    assert has_element?(view, "#mine-title", "1/1")
+    assert view |> element("button", "Take this chat") |> render_click() =~ "already have 1 chat."
+  end
+
+  test "the switch for new chats is saved", ctx do
+    {:ok, view, _html} = live(ctx.conn, ~p"/inbox")
+    view |> element("#accepting") |> render_click()
+    assert has_element?(view, "#accepting[aria-checked=false]")
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/inbox")
+    assert has_element?(view, "#accepting[aria-checked=false]")
+    {:ok, team, _html} = live(sign_in(build_conn(), ctx.owner), ~p"/team")
+    assert render(team) =~ "No new chats"
+    assert render(team) =~ "Online"
   end
 
   test "another company's chat is not found", ctx do

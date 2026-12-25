@@ -92,9 +92,6 @@ defmodule WicketdeskWeb.Layouts do
     """
   end
 
-  defp demo?(nil), do: false
-  defp demo?(scope), do: Wicketdesk.Demo.demo?(scope.company)
-
   attr :flash, :map, required: true
 
   def flash_group(assigns) do

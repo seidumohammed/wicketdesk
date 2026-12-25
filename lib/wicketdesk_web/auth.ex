@@ -5,8 +5,9 @@ defmodule WicketdeskWeb.Auth do
   import Plug.Conn
   import Phoenix.Controller
 
-  alias Wicketdesk.{Accounts, Demo, Token}
+  alias Wicketdesk.{Accounts, Presence, Token}
   alias Wicketdesk.Accounts.{Roles, Scope}
+  alias Wicketdesk.Assignments.Router
 
   ## Signing in and out
 
@@ -42,15 +43,13 @@ defmodule WicketdeskWeb.Auth do
     conn
   end
 
-  defp home_for(scope), do: if(Demo.demo?(scope.company), do: ~p"/demo", else: ~p"/inbox")
-
   ## For ordinary pages
 
   @doc """
   Refuses forms sent by other websites, and explains instead of "Forbidden".
 
   People meet this check too: a page goes out of date when they sign out in
-  another tab, go back, or press "End demo" twice. Nothing is changed.
+  another tab, go back, or press "Sign out" twice. Nothing is changed.
   """
   def refuse_forged_forms(conn, _opts) do
     protect_from_forgery(conn, [])
@@ -76,42 +75,19 @@ defmodule WicketdeskWeb.Auth do
 
   def redirect_if_signed_in(conn, _opts) do
     if conn.assigns.current_scope,
-      do: conn |> redirect(to: home_for(conn.assigns.current_scope)) |> halt(),
+      do: conn |> redirect(to: ~p"/inbox") |> halt(),
       else: conn
   end
 
   def require_signed_in(%{assigns: %{current_scope: %Scope{}}} = conn, _opts), do: conn
 
   def require_signed_in(conn, _opts) do
-    if match?(["demo" | _], conn.path_info) do
-      conn
-      |> put_flash(:info, "That demo has ended. You can start another one.")
-      |> redirect(to: ~p"/")
-      |> halt()
-    else
-      conn
-      |> put_flash(:error, "Sign in to see that page.")
-      |> remember_page()
-      |> redirect(to: ~p"/sign-in")
-      |> halt()
-    end
+    conn
+    |> put_flash(:error, "Sign in to see that page.")
+    |> remember_page()
+    |> redirect(to: ~p"/sign-in")
+    |> halt()
   end
-
-  @doc """
-  The demo shows the inbox and a shop side by side in frames, so its own pages
-  may be framed by this site. Real accounts never can be.
-  """
-  def allow_demo_frames(%{assigns: %{current_scope: %Scope{company: company}}} = conn, _opts) do
-    if Demo.demo?(company) do
-      [policy] = get_resp_header(conn, "content-security-policy")
-      policy = String.replace(policy, "frame-ancestors 'none'", "frame-ancestors 'self'")
-      put_resp_header(conn, "content-security-policy", policy)
-    else
-      conn
-    end
-  end
-
-  def allow_demo_frames(conn, _opts), do: conn
 
   defp remember_page(%{method: "GET"} = conn),
     do: put_session(conn, :return_to, current_path(conn))
@@ -124,7 +100,7 @@ defmodule WicketdeskWeb.Auth do
   Checks run each time a live page opens or reconnects.
 
   `:signed_in` lets in any member of staff. `:edits_company` lets in owners
-  and managers only. `:demo` lets in demo visitors only.
+  and managers only.
   """
   def on_mount(:signed_in, _params, session, socket) do
     socket =
@@ -132,7 +108,13 @@ defmodule WicketdeskWeb.Auth do
         scope_for_token(session["session_token"])
       end)
 
-    if socket.assigns.current_scope do
+    if scope = socket.assigns.current_scope do
+      if Phoenix.LiveView.connected?(socket) do
+        :ok = Presence.join(self(), scope.user)
+        # This also starts the company's router after a restart.
+        Router.notify(scope.company.id)
+      end
+
       {:cont, socket}
     else
       {:halt,
@@ -151,12 +133,6 @@ defmodule WicketdeskWeb.Auth do
        |> Phoenix.LiveView.put_flash(:error, "Only owners and managers can open that page.")
        |> Phoenix.LiveView.redirect(to: ~p"/inbox")}
     end
-  end
-
-  def on_mount(:demo, _params, _session, socket) do
-    if Demo.demo?(socket.assigns.current_scope.company),
-      do: {:cont, socket},
-      else: {:halt, Phoenix.LiveView.redirect(socket, to: ~p"/inbox")}
   end
 
   defp scope_for_token(nil), do: nil

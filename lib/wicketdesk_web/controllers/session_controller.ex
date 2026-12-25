@@ -1,7 +1,7 @@
 defmodule WicketdeskWeb.SessionController do
   use WicketdeskWeb, :controller
 
-  alias Wicketdesk.{Accounts, Demo, Limits}
+  alias Wicketdesk.{Accounts, Limits}
   alias WicketdeskWeb.{Auth, ClientAddress}
 
   def new(conn, _params), do: show(conn, %{})
@@ -36,14 +36,7 @@ defmodule WicketdeskWeb.SessionController do
 
   def create(conn, _params), do: show(conn, %{})
 
-  # Leaving a demo deletes it at once, which frees its place.
-  def delete(conn, _params) do
-    scope = conn.assigns.current_scope
-    conn = Auth.sign_out(conn)
-
-    if scope && Demo.demo?(scope.company), do: Demo.remove(scope.company.id)
-    conn
-  end
+  def delete(conn, _params), do: Auth.sign_out(conn)
 
   defp show(conn, values) do
     conn

@@ -25,6 +25,10 @@ config :wicketdesk, WicketdeskWeb.Endpoint,
   secret_key_base: "AiVNcZCI7irXRcV7XPU7yJ5oJ8MpOEw/YNlxBoewvtrxXrM5OoTvSvssTUNT/3Zm",
   server: false
 
+# Most tests share one hidden transaction, which a router could not see into.
+# The ones about routers turn them on.
+config :wicketdesk, :start_routers, false
+
 # Print only warnings and errors during test
 config :logger, level: :warning
 
@@ -44,7 +48,7 @@ config :wicketdesk,
        :limits,
        Map.new(
          ~w(sign_in sign_in_address register password chat_open chat_event chat_message
-            chat_message_address new_chat demo demo_message demo_customer)a,
+            chat_message_address new_chat)a,
          &{&1, {1_000_000, 3600}}
        )
        |> Map.to_list()

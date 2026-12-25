@@ -32,7 +32,6 @@ defmodule WicketdeskWeb.Router do
     plug :refuse_forged_forms
     plug :put_secure_browser_headers, %{"content-security-policy" => @content_security_policy}
     plug :fetch_current_scope
-    plug :allow_demo_frames
   end
 
   scope "/", WicketdeskWeb do
@@ -53,7 +52,6 @@ defmodule WicketdeskWeb.Router do
     post "/register", RegistrationController, :create
     get "/sign-in", SessionController, :new
     post "/sign-in", SessionController, :create
-    post "/demo", DemoController, :create
   end
 
   scope "/", WicketdeskWeb do
@@ -70,12 +68,6 @@ defmodule WicketdeskWeb.Router do
 
     get "/account", AccountController, :edit
     put "/account", AccountController, :update
-    get "/demo/shop", DemoController, :shop
-
-    live_session :demo,
-      on_mount: [{WicketdeskWeb.Auth, :signed_in}, {WicketdeskWeb.Auth, :demo}] do
-      live "/demo", DemoLive
-    end
 
     live_session :staff, on_mount: {WicketdeskWeb.Auth, :signed_in} do
       live "/inbox", InboxLive

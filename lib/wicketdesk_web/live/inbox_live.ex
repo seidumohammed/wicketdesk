@@ -1,6 +1,9 @@
 defmodule WicketdeskWeb.InboxLive do
   @moduledoc """
-  The shared inbox: a list of chats, and one of them open.
+  The shared inbox: the queue, a list of chats, and one of them open.
+
+  Only the person who has a chat can reply. Everyone else can read it and
+  take it.
 
   A reply gets its ID before it is sent. If the connection drops and the
   browser offers the same text again, the ID shows whether it was saved.
@@ -9,23 +12,30 @@ defmodule WicketdeskWeb.InboxLive do
 
   import WicketdeskWeb.Links, only: [linked: 1]
 
-  alias Wicketdesk.Accounts.User
-  alias Wicketdesk.Chats
+  alias Wicketdesk.Accounts.{Roles, User}
+  alias Wicketdesk.{Assignments, Chats, Companies, Presence}
   alias Wicketdesk.Chats.{Chat, Message}
-  alias Wicketdesk.Limits
 
   @typing_every 2_000
   @typing_shown 4_000
+  @most_closed 50
 
   @impl true
   def mount(_params, _session, socket) do
     scope = socket.assigns.current_scope
-    if connected?(socket), do: Chats.subscribe_inbox(scope)
+
+    if connected?(socket) do
+      Chats.subscribe_inbox(scope)
+      Companies.subscribe(scope)
+      Presence.subscribe(scope.company.id)
+    end
 
     {:ok,
      socket
      |> assign(chat: nil, drafts: %{}, typing: nil, typing_timer: nil, typed_at: nil)
-     |> assign(first_seq: 1, last_seq: 0)
+     |> assign(first_seq: 1, last_seq: 0, news: nil, now: DateTime.utc_now())
+     |> assign(settings: Assignments.settings(scope))
+     |> assign(online: Presence.online_ids(scope.company.id))
      |> stream_configure(:messages, dom_id: &"message-#{&1.id}")
      |> stream(:messages, [])
      |> assign_chats(Chats.list_chats(scope))}
@@ -69,12 +79,31 @@ defmodule WicketdeskWeb.InboxLive do
   def handle_info({:chat, chat}, socket) do
     known = Enum.find(socket.assigns.chats, &(&1.id == chat.id))
 
-    if known && known.last_seq > chat.last_seq do
+    # Every change raises one of these, so a lower one is old news.
+    if known && (known.last_seq > chat.last_seq or known.version > chat.version) do
       {:noreply, socket}
     else
+      chat = %{chat | preview: chat.preview || (known && known.preview)}
       others = Enum.reject(socket.assigns.chats, &(&1.id == chat.id))
-      {:noreply, assign_chats(socket, Chats.sort_chats([chat | others]))}
+
+      {:noreply,
+       socket
+       |> tell_about_new_chat(known, chat)
+       |> refresh_open_chat(chat)
+       |> assign_chats([chat | others])}
     end
+  end
+
+  # For the customer's screen. This page gets the same news as a `:chat`.
+  def handle_info({:holder, _holder}, socket), do: {:noreply, socket}
+
+  def handle_info(:company_changed, socket) do
+    {:noreply, assign(socket, settings: Assignments.settings(socket.assigns.current_scope))}
+  end
+
+  def handle_info(%{event: "presence_diff"}, socket) do
+    company_id = socket.assigns.current_scope.company.id
+    {:noreply, assign(socket, online: Presence.online_ids(company_id))}
   end
 
   def handle_info({:message, message}, socket), do: {:noreply, receive_message(socket, message)}
@@ -92,6 +121,22 @@ defmodule WicketdeskWeb.InboxLive do
   end
 
   def handle_info(:typing_ended, socket), do: {:noreply, show_typing(socket, nil)}
+
+  defp tell_about_new_chat(socket, known, chat) do
+    me = socket.assigns.current_scope.user.id
+    mine? = &match?(%{agent_id: ^me}, &1)
+
+    cond do
+      mine?.(chat) and not mine?.(known) -> assign(socket, news: "#{Chat.label(chat)} is yours")
+      mine?.(known) and not mine?.(chat) -> assign(socket, news: nil)
+      true -> socket
+    end
+  end
+
+  defp refresh_open_chat(%{assigns: %{chat: %{id: id}}} = socket, %{id: id} = chat),
+    do: assign(socket, chat: chat)
+
+  defp refresh_open_chat(socket, _other_chat), do: socket
 
   defp receive_message(%{assigns: %{chat: %{id: id}, last_seq: last}} = socket, message)
        when message.chat_id == id and message.seq > last do
@@ -116,15 +161,59 @@ defmodule WicketdeskWeb.InboxLive do
   end
 
   defp assign_chats(socket, chats) do
+    me = socket.assigns.current_scope.user.id
     waiting = Enum.count(chats, & &1.waiting_since)
     title = if waiting > 0, do: "Inbox (#{waiting} waiting)", else: "Inbox"
-    assign(socket, chats: chats, waiting: waiting, page_title: title)
+    parts = Enum.group_by(chats, &part(&1, me))
+    closed = parts |> Map.get(:closed, []) |> Chats.sort_chats() |> Enum.take(@most_closed)
+
+    assign(socket,
+      chats: Enum.reject(chats, &(&1.status == :closed)) ++ closed,
+      queue:
+        parts
+        |> Map.get(:queue, [])
+        |> Enum.sort_by(&{DateTime.to_unix(&1.queued_at, :microsecond), &1.id}),
+      mine: parts |> Map.get(:mine, []) |> Chats.sort_chats(),
+      team: parts |> Map.get(:team, []) |> Chats.sort_chats(),
+      closed: closed,
+      waiting: waiting,
+      page_title: title
+    )
   end
 
-  ## Writing
+  defp part(%{status: :queued}, _me), do: :queue
+  defp part(%{status: :closed}, _me), do: :closed
+  defp part(%{agent_id: me}, me), do: :mine
+  defp part(_chat, _me), do: :team
+
+  ## Sharing out the work
 
   @impl true
+  def handle_event("set_accepting", _params, socket) do
+    %{current_scope: scope, settings: settings} = socket.assigns
+    :ok = Assignments.set_accepting(scope, not settings.accepting?)
+    {:noreply, assign(socket, settings: Assignments.settings(scope))}
+  end
+
+  def handle_event("take_next", _params, socket) do
+    case Assignments.take_next(socket.assigns.current_scope) do
+      {:ok, chat} -> {:noreply, socket |> clear_flash() |> push_patch(to: ~p"/inbox/#{chat}")}
+      {:error, reason} -> {:noreply, put_flash(socket, :error, not_taken(reason, socket))}
+    end
+  end
+
   def handle_event(_event, _params, %{assigns: %{chat: nil}} = socket), do: {:noreply, socket}
+
+  def handle_event("take", _params, socket) do
+    {:noreply, move(socket, &Assignments.take/2, &not_taken/2)}
+  end
+
+  def handle_event("close", _params, socket) do
+    {:noreply,
+     move(socket, &Assignments.close/2, fn _, _ ->
+       "This chat has moved, so it was not closed."
+     end)}
+  end
 
   def handle_event("draft", %{"reply" => reply}, socket) do
     {:noreply, socket |> tell_typing() |> keep_draft(reply)}
@@ -143,7 +232,7 @@ defmodule WicketdeskWeb.InboxLive do
   def handle_event("send", %{"reply" => reply}, socket) do
     %{current_scope: scope, chat: chat} = socket.assigns
 
-    case Chats.send_from_staff(scope, chat.id, reply) do
+    case Chats.send_from_staff(scope, chat, reply) do
       {:ok, message} ->
         {:noreply, socket |> clear_flash() |> receive_message(message) |> clear_draft()}
 
@@ -155,9 +244,9 @@ defmodule WicketdeskWeb.InboxLive do
           _ -> {:noreply, put_flash(socket, :error, not_sent())}
         end
 
-      {:error, {:too_many, seconds}} ->
-        text = "This demo has reached its limit. Wait #{Limits.in_words(seconds)}."
-        {:noreply, socket |> keep_draft(reply) |> put_flash(:error, text)}
+      {:error, :moved} ->
+        text = "This chat has moved, so your reply was not sent. Your text is still here."
+        {:noreply, socket |> keep_draft(reply) |> read_chat_again() |> put_flash(:error, text)}
 
       {:error, _reason} ->
         {:noreply, put_flash(socket, :error, "Your reply was not sent.")}
@@ -179,6 +268,39 @@ defmodule WicketdeskWeb.InboxLive do
          |> stream(:messages, Enum.reverse(earlier), at: 0)}
     end
   end
+
+  defp move(socket, action, explain) do
+    case action.(socket.assigns.current_scope, socket.assigns.chat) do
+      {:ok, chat} ->
+        socket |> clear_flash() |> assign(chat: chat)
+
+      {:error, reason} ->
+        socket |> read_chat_again() |> put_flash(:error, explain.(reason, socket))
+    end
+  end
+
+  # The screen was out of date, so show who has the chat now.
+  defp read_chat_again(socket) do
+    case Chats.get_chat(socket.assigns.current_scope, socket.assigns.chat.id) do
+      {:ok, chat} -> assign(socket, chat: chat)
+      {:error, :not_found} -> socket
+    end
+  end
+
+  defp not_taken(:full, socket) do
+    chats =
+      if socket.assigns.settings.limit == 1,
+        do: "1 chat",
+        else: "#{socket.assigns.settings.limit} chats"
+
+    "You already have #{chats}. Close one before you take another."
+  end
+
+  defp not_taken(:changed, _socket),
+    do: "Someone was faster. The page now shows who has this chat."
+
+  defp not_taken(:nobody_waiting, _socket), do: "Nobody is waiting any more."
+  defp not_taken(_reason, _socket), do: "You cannot take this chat."
 
   defp not_sent do
     "Your reply was not sent. It can have at most #{Message.max_length()} characters."
@@ -218,21 +340,65 @@ defmodule WicketdeskWeb.InboxLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} active={:inbox} full>
       <div class={["inbox", @chat && "inbox-open"]}>
+        <section
+          id="rail"
+          class="rail"
+          phx-hook="WaitingTimes"
+          data-now={DateTime.to_iso8601(@now)}
+          aria-labelledby="queue-title"
+        >
+          <h2 id="queue-title">Queue</h2>
+          <p :if={@queue == []} class="quiet">Nobody is waiting for someone to answer.</p>
+          <ol
+            :if={@queue != []}
+            id="queue"
+            tabindex="0"
+            aria-label="Customers in the queue"
+          >
+            <li :for={chat <- @queue} id={"queued-#{chat.id}"}>
+              <.link patch={~p"/inbox/#{chat}"} aria-current={@chat && @chat.id == chat.id && "true"}>
+                <strong>{Chat.label(chat)}</strong>
+                <span data-since={DateTime.to_iso8601(chat.queued_at)}>
+                  {clock(chat.queued_at, @current_scope.company)}
+                </span>
+              </.link>
+            </li>
+          </ol>
+          <.button :if={@queue != []} phx-click="take_next">Take the next one</.button>
+        </section>
+
         <section class="chat-list" aria-labelledby="chats-title">
           <h1 id="chats-title">Inbox</h1>
           <p class="quiet">{waiting_text(@waiting)}</p>
-          <ul :if={@chats != []}>
-            <li :for={chat <- @chats} id={"chat-#{chat.id}"}>
-              <.link patch={~p"/inbox/#{chat}"} aria-current={@chat && @chat.id == chat.id && "true"}>
-                <span class="chat-list-top">
-                  <strong>{Chat.label(chat)}</strong>
-                  <span class="quiet">{clock(chat.last_message_at, @current_scope.company)}</span>
-                </span>
-                <span class="chat-list-preview">{chat.preview}</span>
-                <span :if={chat.waiting_since} class="tag-waiting">Needs a reply</span>
-              </.link>
-            </li>
-          </ul>
+          <div class="accepting">
+            <button
+              id="accepting"
+              type="button"
+              class="switch"
+              role="switch"
+              aria-checked={to_string(@settings.accepting?)}
+              phx-click="set_accepting"
+            >
+              Give me new chats
+            </button>
+          </div>
+          <p class="news" role="status">{@news}</p>
+
+          <h2 id="mine-title">Your chats {length(@mine)}/{@settings.limit}</h2>
+          <p :if={@mine == []} class="quiet">You have no chats.</p>
+          <.chat_links title="mine-title" chats={@mine} open={@chat} scope={@current_scope} />
+
+          <%= if @team != [] do %>
+            <h2 id="team-title">With colleagues</h2>
+            <.chat_links title="team-title" chats={@team} open={@chat} scope={@current_scope}>
+              <:note :let={chat}>{holder_text(chat, @online)}</:note>
+            </.chat_links>
+          <% end %>
+
+          <%= if @closed != [] do %>
+            <h2 id="closed-title">Closed</h2>
+            <.chat_links title="closed-title" chats={@closed} open={@chat} scope={@current_scope} />
+          <% end %>
           <p :if={length(@chats) >= Chats.inbox_limit()} class="quiet p-4">
             Only the first {Chats.inbox_limit()} chats are shown.
           </p>
@@ -247,7 +413,26 @@ defmodule WicketdeskWeb.InboxLive do
         <section :if={@chat} class="conversation" aria-labelledby="chat-title">
           <header>
             <.link patch={~p"/inbox"} class="button back">Back</.link>
-            <h2 id="chat-title" tabindex="-1" phx-mounted={JS.focus()}>{Chat.label(@chat)}</h2>
+            <div class="conversation-title">
+              <h2 id="chat-title" tabindex="-1" phx-mounted={JS.focus()}>{Chat.label(@chat)}</h2>
+              <p id="chat-holder" class="quiet" role="status">
+                {if mine?(@chat, @current_scope),
+                  do: "You have this chat",
+                  else: holder_text(@chat, @online)}
+              </p>
+            </div>
+            <.button :if={mine?(@chat, @current_scope)} phx-click="close">Close chat</.button>
+            <.button
+              :if={not mine?(@chat, @current_scope)}
+              variant="primary"
+              phx-click="take"
+              data-confirm={
+                @chat.agent && MapSet.member?(@online, @chat.agent_id) &&
+                  "#{User.first_name(@chat.agent)} is online. Take this chat from them?"
+              }
+            >
+              {if @chat.status == :closed, do: "Open again", else: "Take this chat"}
+            </.button>
           </header>
           <div
             id={"scroll-#{@chat.id}"}
@@ -276,25 +461,78 @@ defmodule WicketdeskWeb.InboxLive do
             </ol>
           </div>
           <p class="typing" aria-live="polite">{@typing}</p>
-          <.reply_form chat={@chat} draft={@drafts[@chat.id]} staff={@current_scope.user} />
+          <.reply_form
+            :if={mine?(@chat, @current_scope) or @drafts[@chat.id]["body"] != ""}
+            chat={@chat}
+            draft={@drafts[@chat.id]}
+            staff={@current_scope.user}
+            mine?={mine?(@chat, @current_scope)}
+          />
+          <p :if={not mine?(@chat, @current_scope)} class="not-yours quiet">
+            {if @chat.status == :closed,
+              do: "Open this chat again to reply.",
+              else: "Take this chat to reply."}
+          </p>
         </section>
 
         <section :if={is_nil(@chat)} class="conversation conversation-empty">
-          <p class="quiet">
-            {if @chats == [],
-              do: "No customer has written yet.",
-              else: "Choose a chat to read and answer it."}
-          </p>
+          <p :if={@chats != []} class="quiet">Choose a chat to read and answer it.</p>
+          <div :if={@chats == []} class="first-steps">
+            <h2>No customer has written yet</h2>
+            <ol>
+              <li>
+                Try it yourself: open
+                <a
+                  href={~p"/chat/#{@current_scope.company.chat_key}"}
+                  target="_blank"
+                >your chat page</a> and write as a customer.
+              </li>
+              <li :if={Roles.can_edit_company?(@current_scope.user.role)}>
+                Share that link, or add the chat box to your website from the
+                <.link navigate={~p"/company"}>Company</.link> page.
+              </li>
+              <li :if={Roles.can_edit_company?(@current_scope.user.role)}>
+                Invite the people who will answer from the <.link navigate={~p"/team"}>Team</.link>
+                page.
+              </li>
+            </ol>
+          </div>
         </section>
       </div>
     </Layouts.app>
     """
   end
 
+  attr :title, :string, required: true
+  attr :chats, :list, required: true
+  attr :open, :map, required: true
+  attr :scope, :map, required: true
+  slot :note
+
+  defp chat_links(assigns) do
+    ~H"""
+    <ul :if={@chats != []} aria-labelledby={@title}>
+      <li :for={chat <- @chats} id={"chat-#{chat.id}"}>
+        <.link patch={~p"/inbox/#{chat}"} aria-current={@open && @open.id == chat.id && "true"}>
+          <span class="chat-list-top">
+            <strong>{Chat.label(chat)}</strong>
+            <span class="quiet">{clock(chat.last_message_at, @scope.company)}</span>
+          </span>
+          <span class="chat-list-preview">{chat.preview}</span>
+          <span :if={@note != []} class="chat-list-preview">{render_slot(@note, chat)}</span>
+          <span :if={chat.waiting_since} class="tag-waiting">Needs a reply</span>
+        </.link>
+      </li>
+    </ul>
+    """
+  end
+
   attr :chat, :map, required: true
   attr :draft, :map, required: true
   attr :staff, :map, required: true
+  attr :mine?, :boolean, required: true
 
+  # Someone who loses a chat while typing keeps the box, without the button.
   defp reply_form(assigns) do
     ~H"""
     <form
@@ -318,7 +556,7 @@ defmodule WicketdeskWeb.InboxLive do
         data-staff={@staff.id}
         required
       >{Phoenix.HTML.Form.normalize_value("textarea", @draft["body"])}</textarea>
-      <.button variant="primary">Send</.button>
+      <.button :if={@mine?} variant="primary">Send</.button>
     </form>
     """
   end
@@ -327,6 +565,16 @@ defmodule WicketdeskWeb.InboxLive do
 
   defp sender(%{user: user}, _chat, scope),
     do: if(user.id == scope.user.id, do: "You", else: User.first_name(user))
+
+  defp mine?(chat, scope), do: chat.agent_id == scope.user.id
+
+  defp holder_text(%{status: :queued}, _online), do: "Waiting in the queue"
+  defp holder_text(%{status: :closed}, _online), do: "Closed"
+
+  defp holder_text(%{agent: agent}, online) do
+    name = User.first_name(agent)
+    if MapSet.member?(online, agent.id), do: "#{name} has this chat", else: "#{name} is offline"
+  end
 
   defp waiting_text(0), do: "Nobody is waiting for a reply"
   defp waiting_text(1), do: "1 customer is waiting for a reply"

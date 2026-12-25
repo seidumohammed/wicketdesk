@@ -142,6 +142,13 @@ defmodule WicketdeskWeb.CompanyLive do
               hint="Opening hours and reports will use it."
               options={@time_zones}
             />
+            <.input
+              field={@form[:chat_limit]}
+              type="select"
+              label="Chats for each person"
+              hint="New customers wait in the queue when everyone has this many."
+              options={Enum.to_list(Company.chat_limits())}
+            />
             <.button variant="primary" phx-disable-with="Saving">Save</.button>
           </.form>
         </section>

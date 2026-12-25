@@ -9,7 +9,7 @@ import Ecto.Query
 alias Wicketdesk.Accounts.{Scope, User}
 alias Wicketdesk.Chats.{Chat, Customer}
 alias Wicketdesk.Companies.Company
-alias Wicketdesk.{Chats, Companies, Repo, Token}
+alias Wicketdesk.{Assignments, Chats, Companies, Repo, Token}
 
 if Application.get_env(:wicketdesk, :sample_data) != true do
   raise "Sample data is only for development. See config/dev.exs."
@@ -98,6 +98,14 @@ chats = [
   {"kofi@northlight.example", [{"Ama", [customer: "Can you fix a bent wheel this week?"]}]}
 ]
 
+# Only the person who has a chat can reply, so take it first.
+answer = fn scope, chat_id, attrs ->
+  {:ok, chat} = Chats.get_chat(scope, chat_id)
+  mine? = chat.agent_id == scope.user.id
+  {:ok, chat} = if mine?, do: {:ok, chat}, else: Assignments.take(scope, chat)
+  Chats.send_from_staff(scope, chat, attrs)
+end
+
 for {email, conversations} <- chats do
   user = User |> Repo.get_by!(email: email) |> Repo.preload(:company)
 
@@ -112,7 +120,7 @@ for {email, conversations} <- chats do
         {:ok, message} =
           case sender do
             :customer -> Chats.send_from_customer(customer, attrs)
-            :staff -> Chats.send_from_staff(Scope.for_user(user), chat_id, attrs)
+            :staff -> answer.(Scope.for_user(user), chat_id, attrs)
           end
 
         message.chat_id

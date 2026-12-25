@@ -5,7 +5,6 @@ import {ChatClient} from "./chat/client"
 import type {Message, Pending} from "./chat/conversation"
 import {addLinked} from "./chat/links"
 import {openChatStorage} from "./chat/storage"
-import {reportActivity} from "./activity"
 
 function find<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T
@@ -117,7 +116,16 @@ function statusText(): string {
   }
   if (!client.connected) return "Connecting"
   if (client.waiting) return "You are writing quickly. The rest will go out in a moment."
-  return lasting ? "Connected" : "Connected. This chat will end when you close the page."
+  return lasting ? holderText() : `${holderText()}. This chat will end when you close the page.`
+}
+
+function holderText(): string {
+  switch (client.holder?.status) {
+    case "queued": return "Waiting for the next free person"
+    case "assigned": return `You are chatting with ${client.holder.name}`
+    case "closed": return "This chat is closed. Write to open it again"
+    default: return "Connected"
+  }
 }
 
 function setText(element: HTMLElement, text: string): void {
@@ -170,7 +178,6 @@ if (framed) {
     bodyField.focus()
   })
 }
-if ("demo" in document.body.dataset) reportActivity()
 
 show()
 client.start()

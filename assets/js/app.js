@@ -4,7 +4,6 @@ import "phoenix_html"
 import {Socket} from "phoenix"
 import {LiveSocket} from "phoenix_live_view"
 import topbar from "../vendor/topbar"
-import {onActivity, reportActivity} from "./activity"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 
@@ -18,6 +17,38 @@ const StayAtEnd = {
   },
   updated() {
     if(this.nearEnd) this.el.scrollTop = this.el.scrollHeight
+  },
+}
+
+// How long each customer in the queue has waited. The server sends when they
+// joined and what time it is, because this computer's clock may be wrong. This
+// sits on a part of the page that is always there, so that it compares the
+// clocks when the page opens and not when a customer appears.
+const LATE_AFTER_S = 180
+const WaitingTimes = {
+  mounted() {
+    this.ahead = Date.parse(this.el.dataset.now) - Date.now()
+    this.timer = setInterval(() => this.show(), 1000)
+    this.show()
+  },
+  updated() {
+    this.show()
+  },
+  destroyed() {
+    clearInterval(this.timer)
+  },
+  show() {
+    for(const time of this.el.querySelectorAll("[data-since]")) {
+      const waited = Date.now() + this.ahead - Date.parse(time.dataset.since)
+      const seconds = Math.max(Math.floor(waited / 1000), 0)
+      const minutes = Math.floor(seconds / 60)
+      const late = seconds >= LATE_AFTER_S
+      const text = minutes < 60
+        ? `${minutes}:${String(seconds % 60).padStart(2, "0")}`
+        : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+      time.textContent = late ? `${text}, long wait` : text
+      time.closest("li").classList.toggle("late", late)
+    }
   },
 }
 
@@ -63,46 +94,12 @@ const ReplyBox = {
   },
 }
 
-// The demo: how long is left, and closing the frames when nobody is there.
-// Clocks are compared rather than counted, because hidden tabs run slowly.
-const DemoStage = {
-  mounted() {
-    const endsAt = Date.parse(this.el.dataset.endsAt)
-    const quietMs = this.el.dataset.quietMinutes * 60_000
-    const time = document.getElementById("demo-time")
-    const paused = document.getElementById("demo-paused")
-    let lastUsed = Date.now()
-
-    this.stopListening = onActivity(() => { lastUsed = Date.now() })
-    paused.querySelector("button").addEventListener("click", () => location.reload())
-
-    const check = () => {
-      const minutes = Math.max(Math.ceil((endsAt - Date.now()) / 60_000), 0)
-      const text = `It is deleted in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`
-      if(time.textContent !== text) time.textContent = text
-      if(Date.now() - lastUsed < quietMs) return
-      clearInterval(this.timer)
-      document.getElementById("demo-frames").replaceChildren()
-      paused.hidden = false
-      liveSocket.disconnect()
-    }
-    check()
-    this.timer = setInterval(check, 5000)
-  },
-  destroyed() {
-    clearInterval(this.timer)
-    this.stopListening()
-  },
-}
-
-if("demo" in document.body.dataset) reportActivity()
-
 const liveSocket = new LiveSocket("/live", Socket, {
   // Phoenix suggests 2500. A slow phone can need longer, and once a tab falls
   // back it stays on the slower method.
   longPollFallbackMs: 10000,
   params: {_csrf_token: csrfToken},
-  hooks: {StayAtEnd, ReplyBox, DemoStage},
+  hooks: {StayAtEnd, ReplyBox, WaitingTimes},
 })
 
 // Show progress bar on live navigation and form submits

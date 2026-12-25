@@ -56,6 +56,6 @@ if config_env() == :prod do
   # only if visitors cannot set it themselves, or the limits can be avoided.
   config :wicketdesk, :address_header, System.get_env("CLIENT_ADDRESS_HEADER")
 
-  # Closed by default, so the public demo collects no names or emails.
-  config :wicketdesk, :registration_open, System.get_env("OPEN_REGISTRATION") == "true"
+  # Anyone may create a company, unless this is set to "false".
+  config :wicketdesk, :registration_open, System.get_env("OPEN_REGISTRATION") != "false"
 end
