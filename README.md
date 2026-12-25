@@ -121,7 +121,7 @@ The two `*_race_test.exs` files use separate real database connections. Ordinary
 
 ## Putting it online
 
-Not online yet. The steps are in [docs/go-live.md](docs/go-live.md). [render.yaml](render.yaml) describes the server, [scripts/build.sh](scripts/build.sh) builds it, and [scripts/start.sh](scripts/start.sh) updates the database and starts it.
+Live at [wicketdesk.onrender.com](https://wicketdesk.onrender.com). The free server sleeps when nobody visits, so the first page can take about a minute. The setup steps are in [docs/go-live.md](docs/go-live.md). [render.yaml](render.yaml) describes the server, [scripts/build.sh](scripts/build.sh) builds it, and [scripts/start.sh](scripts/start.sh) updates the database and starts it.
 
 | Setting | Meaning |
 |---|---|
